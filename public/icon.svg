@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fecdd3"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="128" fill="url(#bg)"/>
+  <!-- Gift box body -->
+  <rect x="96" y="210" width="320" height="206" rx="28" fill="#ffffff" fill-opacity="0.2"/>
+  <rect x="80" y="150" width="352" height="64" rx="20" fill="#ffffff" fill-opacity="0.3"/>
+  <!-- Vertical Ribbon -->
+  <rect x="232" y="150" width="48" height="266" fill="url(#ribbon)"/>
+  <!-- Bow -->
+  <path d="M256 150 C230 100, 160 90, 170 135 C176 160, 230 155, 256 150 Z" fill="url(#ribbon)"/>
+  <path d="M256 150 C282 100, 352 90, 342 135 C336 160, 282 155, 256 150 Z" fill="url(#ribbon)"/>
+  <circle cx="256" cy="150" r="18" fill="#ffffff"/>
+  <!-- Sparkles -->
+  <circle cx="390" cy="110" r="10" fill="#ffffff" fill-opacity="0.8"/>
+  <circle cx="120" cy="380" r="8" fill="#ffffff" fill-opacity="0.6"/>
+</svg>

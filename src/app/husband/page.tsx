@@ -1,0 +1,1207 @@
+"use client";
+
+import React, { useState, useEffect, useMemo, useCallback } from "react";
+import Link from "next/link";
+import { ItemImage } from "@/components/common/ItemImage";
+import {
+  WishlistItem,
+  ItemStatus,
+  ProductType,
+  PRODUCT_TYPES,
+  ExtractedProduct,
+  formatAddedDate,
+  getCurrencySymbol,
+  inferProductType,
+} from "@/types/wishlist";
+import {
+  Gift,
+  Star,
+  ArrowUpRight,
+  ShareNetwork,
+  Check,
+  ArrowsClockwise,
+  Trash,
+  CheckCircle,
+  Sparkle,
+  TrendDown,
+  ArrowLeft,
+  Sneaker,
+  Handbag,
+  Diamond,
+  TShirt,
+  Tag,
+  Plus,
+  LockKey,
+  Link as LinkIcon,
+  X,
+  ClipboardText,
+} from "@phosphor-icons/react";
+import confetti from "canvas-confetti";
+
+export default function HusbandTrackerPage() {
+  const [items, setItems] = useState<WishlistItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [activeType, setActiveType] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"starred" | "recent" | "price_desc" | "price_asc">("starred");
+  const [copied, setCopied] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [coupleCode, setCoupleCode] = useState<string>("");
+  const coupleCodeRef = React.useRef(coupleCode);
+  useEffect(() => {
+    coupleCodeRef.current = coupleCode;
+  }, [coupleCode]);
+  const [isInitialized, setIsInitialized] = useState(false);
+
+  // Add Surprise Gift Form States
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [linkInput, setLinkInput] = useState("");
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const extractSeqRef = React.useRef(0);
+  const [title, setTitle] = useState("");
+  const [brandVendor, setBrandVendor] = useState("");
+  const [price, setPrice] = useState("");
+  const [currency, setCurrency] = useState("$");
+  const [imageUrl, setImageUrl] = useState("");
+  const [productType, setProductType] = useState<ProductType>("other");
+  const [variantNotes, setVariantNotes] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((c) => (c === msg ? null : c));
+    }, 3500);
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const hasDefaultParam = params.get("default") === "true" || params.get("code") === "";
+    const urlCode = params.get("code");
+    const storedCode = localStorage.getItem("happywife_couple_code");
+
+    if (hasDefaultParam) {
+      setCoupleCode("");
+      localStorage.removeItem("happywife_couple_code");
+    } else {
+      const active = (urlCode || storedCode || "").trim().toLowerCase();
+      if (active) {
+        setCoupleCode(active);
+        localStorage.setItem("happywife_couple_code", active);
+      }
+    }
+    setIsInitialized(true);
+  }, []);
+
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const fetchSeqRef = React.useRef(0);
+
+  const fetchItems = useCallback(async () => {
+    const currentSeq = ++fetchSeqRef.current;
+    setLoadError(null);
+    try {
+      const url = coupleCode
+        ? `/api/items?role=husband&code=${encodeURIComponent(coupleCode)}`
+        : "/api/items?role=husband";
+      const res = await fetch(url);
+      if (res.ok) {
+        const data: WishlistItem[] = await res.json();
+        if (currentSeq === fetchSeqRef.current) {
+          setItems(data);
+          setLoadError(null);
+        }
+      } else {
+        if (currentSeq === fetchSeqRef.current) {
+          setLoadError("Failed to load wishlist items from server.");
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching tracker items:", err);
+      if (currentSeq === fetchSeqRef.current) {
+        setLoadError("Unable to connect to server. Please check your connection.");
+      }
+    } finally {
+      if (currentSeq === fetchSeqRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [coupleCode]);
+
+  useEffect(() => {
+    if (!isInitialized) return;
+    fetchItems();
+    const interval = setInterval(fetchItems, 6000);
+    return () => clearInterval(interval);
+  }, [isInitialized, fetchItems]);
+
+  const handleShareWithWife = async () => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const wifeUrl = coupleCode
+      ? `${origin}/?code=${encodeURIComponent(coupleCode)}`
+      : `${origin}/?default=true`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "My Wishlist",
+          text: "Here is your wishlist app where you can add anything you like! 💝",
+          url: wifeUrl,
+        });
+        return;
+      } catch {
+        // Fallback
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(wifeUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+      showToast("Copied link to your wife's wishlist!");
+    } catch {
+      showToast("Link: " + wifeUrl);
+    }
+  };
+
+  const handleTogglePurchased = async (item: WishlistItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const newStatus: ItemStatus = item.status === "purchased" ? "idea" : "purchased";
+
+    if (newStatus === "purchased") {
+      confetti({
+        particleCount: 70,
+        spread: 60,
+        origin: { y: 0.6 },
+        colors: ["#f43f5e", "#10b981", "#fbbf24"],
+      });
+    }
+
+    const activeCodeSnapshot = coupleCode;
+
+    setItems((prev) =>
+      prev.map((i) => (i.id === item.id ? { ...i, status: newStatus } : i))
+    );
+
+    try {
+      const patchUrl = activeCodeSnapshot
+        ? `/api/items/${item.id}?code=${encodeURIComponent(activeCodeSnapshot)}`
+        : `/api/items/${item.id}`;
+      const res = await fetch(patchUrl, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+
+      if (!res.ok) {
+        throw new Error("Server responded with error");
+      }
+
+      if (coupleCodeRef.current !== activeCodeSnapshot) return;
+
+      showToast(newStatus === "purchased" ? "🎉 Marked as Purchased (Hidden from her)!" : "Marked back as unpurchased");
+      fetchItems();
+    } catch {
+      if (coupleCodeRef.current === activeCodeSnapshot) {
+        setItems((prev) =>
+          prev.map((i) => (i.id === item.id ? { ...i, status: item.status } : i))
+        );
+        showToast("Error updating status. Please try again.");
+      }
+    }
+  };
+
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (confirm("Remove this item from the tracker?")) {
+      const activeCodeSnapshot = coupleCode;
+
+      try {
+        setItems((prev) => prev.filter((i) => i.id !== id));
+        const deleteUrl = activeCodeSnapshot
+          ? `/api/items/${id}?code=${encodeURIComponent(activeCodeSnapshot)}`
+          : `/api/items/${id}`;
+        const res = await fetch(deleteUrl, { method: "DELETE" });
+
+        if (!res.ok) {
+          throw new Error("Failed to delete item");
+        }
+
+        if (coupleCodeRef.current !== activeCodeSnapshot) return;
+
+        showToast("Removed from wishlist.");
+        fetchItems();
+      } catch {
+        if (coupleCodeRef.current === activeCodeSnapshot) {
+          fetchItems();
+          showToast("Error removing item. Please try again.");
+        }
+      }
+    }
+  };
+
+  const handleRefreshPrices = async () => {
+    setIsRefreshing(true);
+    showToast("Re-checking live prices across all stores...");
+    let updated = 0;
+    let failed = 0;
+    let skipped = 0;
+    const activeCodeSnapshot = coupleCode;
+
+    for (const item of items) {
+      if (item.url && item.url.startsWith("http")) {
+        try {
+          const refreshUrl = activeCodeSnapshot
+            ? `/api/cron/check-prices?code=${encodeURIComponent(activeCodeSnapshot)}`
+            : "/api/cron/check-prices";
+          const res = await fetch(refreshUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              url: item.url,
+              previousPrice: item.currentPrice,
+              currency: item.currency,
+              code: activeCodeSnapshot,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            // Validate matching currency and finite nonnegative price
+            const itemSym = getCurrencySymbol(item.currency);
+            const dataSym = getCurrencySymbol(data.currency);
+
+            if (
+              typeof data.currentPrice === "number" &&
+              Number.isFinite(data.currentPrice) &&
+              data.currentPrice >= 0 &&
+              dataSym === itemSym
+            ) {
+              const patchUrl = activeCodeSnapshot
+                ? `/api/items/${item.id}?code=${encodeURIComponent(activeCodeSnapshot)}`
+                : `/api/items/${item.id}`;
+              const patchRes = await fetch(patchUrl, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ currentPrice: data.currentPrice }),
+              });
+              if (patchRes.ok) {
+                updated++;
+              } else {
+                failed++;
+              }
+            } else {
+              skipped++;
+            }
+          } else {
+            failed++;
+          }
+        } catch {
+          failed++;
+        }
+      }
+    }
+    setIsRefreshing(false);
+    fetchItems();
+    if (failed > 0) {
+      showToast(`Price check complete: ${updated} updated, ${failed} failed, ${skipped} skipped.`);
+    } else {
+      showToast(`Price check complete. Checked ${updated} stores (${skipped} unchanged/skipped).`);
+    }
+  };
+
+  const handleToggleSecret = async (item: WishlistItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const newSecret = !item.isSecret;
+    const activeCodeSnapshot = coupleCode;
+
+    setItems((prev) =>
+      prev.map((i) => (i.id === item.id ? { ...i, isSecret: newSecret } : i))
+    );
+
+    try {
+      const patchUrl = activeCodeSnapshot
+        ? `/api/items/${item.id}?code=${encodeURIComponent(activeCodeSnapshot)}`
+        : `/api/items/${item.id}`;
+      const res = await fetch(patchUrl, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isSecret: newSecret }),
+      });
+
+      if (!res.ok) {
+        throw new Error("Server responded with error");
+      }
+
+      if (coupleCodeRef.current !== activeCodeSnapshot) return;
+
+      showToast(
+        newSecret
+          ? "🤫 Marked as Secret Surprise (Hidden from her wishlist)!"
+          : "Visible to her wishlist now."
+      );
+      fetchItems();
+    } catch {
+      if (coupleCodeRef.current === activeCodeSnapshot) {
+        setItems((prev) =>
+          prev.map((i) => (i.id === item.id ? { ...i, isSecret: !newSecret } : i))
+        );
+        showToast("Error updating surprise status. Please try again.");
+      }
+    }
+  };
+
+  const resetAddForm = useCallback(() => {
+    extractSeqRef.current++;
+    setIsExtracting(false);
+    setIsAddOpen(false);
+    setLinkInput("");
+    setTitle("");
+    setBrandVendor("");
+    setPrice("");
+    setCurrency("$");
+    setImageUrl("");
+    setVariantNotes("");
+    setProductType("other");
+    setErrorMsg("");
+  }, []);
+
+  const handleExtract = useCallback(
+    async (urlToFetch?: string) => {
+      const target = urlToFetch || linkInput;
+      if (!target.trim()) return;
+
+      const currentSeq = ++extractSeqRef.current;
+      setIsExtracting(true);
+      setErrorMsg("");
+
+      try {
+        const res = await fetch("/api/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: target }),
+        });
+
+        if (currentSeq !== extractSeqRef.current) return;
+        if (!res.ok) throw new Error("Could not extract details.");
+        const data: ExtractedProduct = await res.json();
+
+        if (currentSeq !== extractSeqRef.current) return;
+        if (typeof data.title === "string") setTitle(data.title.trim());
+        else setTitle("");
+
+        if (typeof data.brandVendor === "string") setBrandVendor(data.brandVendor.trim() || "Store");
+        else setBrandVendor("Store");
+
+        if (typeof data.price === "number" && Number.isFinite(data.price) && data.price >= 0) {
+          setPrice(String(data.price));
+        } else {
+          setPrice("");
+        }
+
+        if (typeof data.currency === "string") setCurrency(getCurrencySymbol(data.currency) || "$");
+        if (typeof data.imageUrl === "string") setImageUrl(data.imageUrl);
+        if (typeof data.variantNotes === "string") setVariantNotes(data.variantNotes);
+
+        const safeTitle = typeof data.title === "string" ? data.title : "";
+        const validTypes = ["shoes", "bags", "makeup", "jewelry", "clothing", "fragrance", "other"];
+        if (typeof data.productType === "string" && validTypes.includes(data.productType)) {
+          setProductType(data.productType as ProductType);
+        } else {
+          setProductType(inferProductType(safeTitle, target));
+        }
+      } catch {
+        if (currentSeq === extractSeqRef.current) {
+          setErrorMsg("Couldn't automatically fetch details. You can enter them below!");
+          setProductType(inferProductType(target, target));
+        }
+      } finally {
+        if (currentSeq === extractSeqRef.current) {
+          setIsExtracting(false);
+        }
+      }
+    },
+    [linkInput]
+  );
+
+  const handlePasteClipboard = async () => {
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (clipText && (clipText.startsWith("http://") || clipText.startsWith("https://"))) {
+        setLinkInput(clipText);
+        setIsAddOpen(true);
+        handleExtract(clipText);
+      } else {
+        showToast("Please copy a product link first!");
+      }
+    } catch {
+      showToast("Tap inside the link box and paste your link.");
+    }
+  };
+
+  const handleSaveSurpriseItem = async () => {
+    if (isSaving) return;
+    if (!title.trim()) {
+      setErrorMsg("Please enter a product name.");
+      return;
+    }
+
+    const numPrice = parseFloat(price) || 0;
+    let savedUrl = linkInput.trim() || "#";
+    if (savedUrl !== "#" && !savedUrl.startsWith("http://") && !savedUrl.startsWith("https://")) {
+      savedUrl = "https://" + savedUrl;
+    }
+
+    const activeCodeSnapshot = coupleCode;
+    setIsSaving(true);
+    try {
+      const postUrl = activeCodeSnapshot
+        ? `/api/items?code=${encodeURIComponent(activeCodeSnapshot)}`
+        : "/api/items";
+      const res = await fetch(postUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: savedUrl,
+          title: title.trim(),
+          brandVendor: brandVendor.trim() || "Store",
+          productType,
+          isStarred: false,
+          currentPrice: numPrice,
+          originalPrice: numPrice,
+          currency: currency || "$",
+          imageUrl:
+            imageUrl ||
+            "https://images.unsplash.com/photo-1549465220-1a8b9238cd48?q=80&w=800&auto=format&fit=crop",
+          status: "planned" as ItemStatus,
+          priority: "must_have",
+          isSecret: true,
+          variantNotes: variantNotes.trim() || undefined,
+          occasion: "Surprise",
+        }),
+      });
+
+      if (!res.ok) {
+        throw new Error("Failed to save surprise item on server");
+      }
+
+      if (coupleCodeRef.current !== activeCodeSnapshot) return;
+
+      showToast("🎁 Secret surprise gift added (Hidden from her wishlist)!");
+      fetchItems();
+      resetAddForm();
+    } catch {
+      setErrorMsg("Failed to save. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const filteredAndSortedItems = useMemo(() => {
+    let result = [...items];
+
+    if (activeType === "starred") {
+      result = result.filter((i) => i.isStarred);
+    } else if (activeType === "secret") {
+      result = result.filter((i) => i.isSecret);
+    } else if (activeType !== "all") {
+      result = result.filter((i) => i.productType === activeType);
+    }
+
+    result.sort((a, b) => {
+      if (sortBy === "starred") {
+        if (a.isStarred && !b.isStarred) return -1;
+        if (!a.isStarred && b.isStarred) return 1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+      if (sortBy === "recent") {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+      if (sortBy === "price_desc") {
+        return b.currentPrice - a.currentPrice;
+      }
+      if (sortBy === "price_asc") {
+        return a.currentPrice - b.currentPrice;
+      }
+      return 0;
+    });
+
+    return result;
+  }, [items, activeType, sortBy]);
+
+  const starredCount = useMemo(() => items.filter((i) => i.isStarred).length, [items]);
+  const secretCount = useMemo(() => items.filter((i) => i.isSecret).length, [items]);
+
+  // Group totals separately by currency to prevent cross-currency summation errors
+  const currencyTotals = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      const sym = getCurrencySymbol(item.currency);
+      const current = map.get(sym) || 0;
+      map.set(sym, current + (item.currentPrice || 0));
+    }
+    return Array.from(map.entries()).map(([sym, sum]) => ({
+      currency: sym,
+      total: sum,
+    }));
+  }, [items]);
+
+  const getCategoryIcon = (type: ProductType, size = 12) => {
+    switch (type) {
+      case "shoes":
+        return <Sneaker size={size} weight="bold" />;
+      case "bags":
+        return <Handbag size={size} weight="bold" />;
+      case "makeup":
+        return <Sparkle size={size} weight="bold" />;
+      case "jewelry":
+        return <Diamond size={size} weight="bold" />;
+      case "clothing":
+        return <TShirt size={size} weight="bold" />;
+      case "fragrance":
+        return <Sparkle size={size} weight="bold" />;
+      default:
+        return <Tag size={size} weight="bold" />;
+    }
+  };
+
+  return (
+    <div className="flex-1 flex flex-col min-h-[100dvh] bg-[#FAF8F5] text-[#1C1917] antialiased pb-20">
+      {/* Responsive Header - Minimalist Editorial */}
+      <header className="sticky top-0 z-30 w-full backdrop-blur-xl bg-[#FAF8F5]/90 border-b border-[#EAE6DF] pt-safe">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <Link
+              href={coupleCode ? `/?code=${encodeURIComponent(coupleCode)}` : "/"}
+              className="p-1.5 sm:p-2 rounded-full hover:bg-white text-[#78716C] hover:text-[#1C1917] border border-transparent hover:border-[#EAE6DF] transition-all shrink-0"
+              title="Return to Her Wishlist"
+            >
+              <ArrowLeft size={16} weight="bold" />
+            </Link>
+            <div className="w-8 h-8 rounded-full bg-white text-[#1C1917] border border-[#EAE6DF] flex items-center justify-center shrink-0">
+              <Gift size={16} weight="fill" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <h1 className="font-serif text-base sm:text-lg font-normal tracking-tight text-[#1C1917] italic leading-tight">
+                  HappyWife
+                </h1>
+                <span className="text-[9px] sm:text-[10px] font-sans font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FAF8F5] border border-[#EAE6DF] text-[#78716C] whitespace-nowrap">
+                  Husband Tracker
+                </span>
+              </div>
+              <p className="text-[11px] font-sans text-[#78716C] truncate hidden sm:block">
+                Tracking all items she requested & live prices
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              onClick={() => setIsAddOpen(true)}
+              type="button"
+              className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-sans font-medium bg-[#1C1917] hover:bg-[#2E2A27] text-white active:scale-95 transition-all shadow-none"
+              title="Add a secret surprise gift for her"
+            >
+              <Plus size={13} weight="bold" />
+              <span className="hidden sm:inline">Add Surprise Gift</span>
+              <span className="sm:hidden">Add Gift</span>
+            </button>
+
+            <button
+              onClick={handleShareWithWife}
+              type="button"
+              className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-sans font-medium bg-white text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-95 transition-all shadow-none"
+              title="Send wishlist link to your wife"
+            >
+              {copied ? (
+                <>
+                  <Check size={13} weight="bold" className="text-[#2D5837]" />
+                  <span className="text-[#2D5837]">Copied</span>
+                </>
+              ) : (
+                <>
+                  <ShareNetwork size={13} weight="bold" />
+                  <span className="hidden sm:inline">Send to Wife</span>
+                  <span className="sm:hidden">Share</span>
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={handleRefreshPrices}
+              disabled={isRefreshing}
+              type="button"
+              className="p-2 rounded-full bg-white text-[#78716C] hover:text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-90 transition-transform shrink-0"
+              title="Re-check store prices"
+            >
+              <ArrowsClockwise size={15} className={isRefreshing ? "animate-spin text-[#9F2F44]" : ""} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Toast Alert */}
+      {toastMessage && (
+        <div className="fixed top-20 inset-x-0 z-40 flex justify-center px-4 pointer-events-none animate-in fade-in slide-in-from-top-2">
+          <div className="px-4 py-2 rounded-full bg-[#1C1917] text-white text-xs font-sans font-medium shadow-sm pointer-events-auto flex items-center gap-1.5">
+            <Sparkle size={13} weight="fill" className="text-[#FEF8E7]" />
+            <span>{toastMessage}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Summary KPI Strip */}
+      <section className="max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-6 pb-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#EAE6DF] shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            <div className="text-xs font-sans font-medium text-[#78716C]">Total Wishes</div>
+            <div className="font-serif text-xl sm:text-2xl font-normal text-[#1C1917] mt-1">
+              {items.length} items
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#EAE6DF] shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            <div className="text-xs font-sans font-medium text-[#78716C]">Total Value</div>
+            <div className="font-mono text-base sm:text-lg font-medium text-[#1C1917] mt-1 flex flex-wrap gap-x-2 gap-y-0.5 items-baseline">
+              {currencyTotals.length === 0 ? (
+                <span>$0</span>
+              ) : (
+                currencyTotals.map((ct) => (
+                  <span key={ct.currency}>
+                    {ct.currency}{ct.total.toLocaleString()}
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 rounded-2xl bg-[#FEF8E7] border border-[#F2DEAC]">
+            <div className="text-xs font-sans font-medium text-[#8C6207] flex items-center gap-1">
+              <Star size={13} weight="fill" />
+              <span>Favorited by Her</span>
+            </div>
+            <div className="font-serif text-xl sm:text-2xl font-normal text-[#8C6207] mt-1">
+              {starredCount} Top Priority
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Filter and Sort Row */}
+      <section className="max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Category Chips */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
+            <button
+              onClick={() => setActiveType("all")}
+              type="button"
+              className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-all shrink-0 ${
+                activeType === "all"
+                  ? "bg-[#1C1917] text-white border border-[#1C1917]"
+                  : "bg-white text-[#78716C] border border-[#EAE6DF] hover:border-[#D5D0C7]"
+              }`}
+            >
+              All Types ({items.length})
+            </button>
+
+            <button
+              onClick={() => setActiveType("starred")}
+              type="button"
+              className={`flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all shrink-0 ${
+                activeType === "starred"
+                  ? "bg-[#FEF8E7] text-[#8C6207] border border-[#F2DEAC]"
+                  : "bg-white text-[#78716C] border border-[#EAE6DF] hover:border-[#D5D0C7]"
+              }`}
+            >
+              <Star size={13} weight="fill" className={activeType === "starred" ? "text-[#8C6207]" : "text-[#D4AF37]"} />
+              <span>Starred ({starredCount})</span>
+            </button>
+
+            <button
+              onClick={() => setActiveType("secret")}
+              type="button"
+              className={`flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all shrink-0 ${
+                activeType === "secret"
+                  ? "bg-[#FDF2F4] text-[#9F2F44] border border-[#F5D0D6]"
+                  : "bg-white text-[#78716C] border border-[#EAE6DF] hover:border-[#D5D0C7]"
+              }`}
+            >
+              <LockKey size={13} weight="fill" className={activeType === "secret" ? "text-[#9F2F44]" : "text-[#78716C]"} />
+              <span>Surprises ({secretCount})</span>
+            </button>
+
+            {PRODUCT_TYPES.map((pt) => {
+              const count = items.filter((i) => i.productType === pt.id).length;
+              if (count === 0 && activeType !== pt.id) return null;
+              return (
+                <button
+                  key={pt.id}
+                  onClick={() => setActiveType(pt.id)}
+                  type="button"
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all shrink-0 ${
+                    activeType === pt.id
+                      ? "bg-[#1C1917] text-white border border-[#1C1917]"
+                      : "bg-white text-[#78716C] border border-[#EAE6DF] hover:border-[#D5D0C7]"
+                  }`}
+                >
+                  <span>{getCategoryIcon(pt.id)}</span>
+                  <span>{pt.label}</span>
+                  <span className="text-[10px] opacity-60">({count})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Sort Selector */}
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+            <span className="text-xs font-sans text-[#78716C]">Sort by:</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "starred" | "recent" | "price_desc" | "price_asc")}
+              className="px-3 py-1.5 rounded-xl bg-white border border-[#EAE6DF] text-xs font-sans font-medium text-[#1C1917] focus:outline-none cursor-pointer"
+            >
+              <option value="starred">⭐ Starred First</option>
+              <option value="recent">Recently Added</option>
+              <option value="price_desc">Price: High to Low</option>
+              <option value="price_asc">Price: Low to High</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Responsive Grid List */}
+      <main className="max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 flex-1 mt-2">
+        {isLoading ? (
+          <div className="py-24 flex flex-col items-center justify-center text-[#78716C]">
+            <Sparkle size={26} className="animate-spin text-[#9F2F44] mb-2" />
+            <p className="font-serif text-sm italic">Loading tracker items...</p>
+          </div>
+        ) : loadError ? (
+          <div className="py-20 text-center rounded-2xl border border-[#F5D0D6] bg-[#FDF2F4] p-8">
+            <h4 className="font-serif text-lg font-normal text-[#9F2F44]">
+              Unable to load tracker
+            </h4>
+            <p className="text-xs sm:text-sm font-sans text-[#78716C] mt-1 max-w-sm mx-auto leading-relaxed">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoading(true);
+                fetchItems();
+              }}
+              className="mt-4 px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs font-sans font-medium transition-all"
+            >
+              Retry
+            </button>
+          </div>
+        ) : filteredAndSortedItems.length === 0 ? (
+          <div className="py-20 text-center rounded-2xl border border-dashed border-[#EAE6DF] bg-white p-8">
+            <p className="font-serif text-sm text-[#78716C] italic">
+              No items match this filter.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredAndSortedItems.map((item) => {
+              const typeMeta = PRODUCT_TYPES.find((pt) => pt.id === item.productType) || PRODUCT_TYPES[6];
+              const isPurchased = item.status === "purchased" || item.status === "delivered";
+
+              return (
+                <div
+                  key={item.id}
+                  className={`flex flex-col justify-between p-4 sm:p-5 rounded-2xl bg-white border transition-all shadow-[0_1px_3px_rgba(0,0,0,0.02)] hover:border-[#D5D0C7] ${
+                    item.isStarred
+                      ? "border-[#E8D49E] ring-1 ring-[#F2DEAC]/60"
+                      : "border-[#EAE6DF]"
+                  }`}
+                >
+                  <div>
+                    {/* Top status bar */}
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {item.isSecret && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDF2F4] text-[#9F2F44] text-[10px] font-sans font-medium border border-[#F5D0D6]">
+                            <LockKey size={11} weight="fill" />
+                            <span>Secret Surprise</span>
+                          </span>
+                        )}
+
+                        {item.isStarred ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF8E7] text-[#8C6207] text-[10px] font-sans font-medium border border-[#F2DEAC]">
+                            <Star size={11} weight="fill" className="text-[#8C6207]" />
+                            <span>Favorited by Her</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF8F5] text-[#78716C] text-[10px] font-sans border border-[#EAE6DF]">
+                            Standard Wish
+                          </span>
+                        )}
+
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF8F5] text-[#78716C] text-[10px] font-sans border border-[#EAE6DF]">
+                          <span>{getCategoryIcon(item.productType, 11)}</span>
+                          <span>{typeMeta.label}</span>
+                        </span>
+                      </div>
+
+                      <span className="text-[11px] font-sans text-[#A8A29E]">
+                        {formatAddedDate(item.createdAt)}
+                      </span>
+                    </div>
+
+                    {/* Product Media & Info */}
+                    <div className="flex items-start gap-3.5">
+                      <div className="relative w-20 h-20 rounded-xl overflow-hidden bg-[#FAF8F5] border border-[#EAE6DF] shrink-0">
+                        <ItemImage
+                          src={item.imageUrl}
+                          alt={item.title}
+                          productType={item.productType}
+                          fill
+                          className="object-cover"
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[10px] font-sans font-medium uppercase tracking-widest text-[#78716C] truncate">
+                          {item.brandVendor}
+                        </div>
+                        <h3 className="font-serif text-sm sm:text-base font-normal text-[#1C1917] leading-snug line-clamp-2 mt-0.5">
+                          {item.title}
+                        </h3>
+
+                        <div className="flex items-baseline gap-1.5 mt-1.5">
+                          <span className="font-mono text-sm sm:text-base font-medium text-[#1C1917]">
+                            {item.currency}{item.currentPrice.toLocaleString()}
+                          </span>
+                          {item.hasPriceDrop && item.originalPrice > item.currentPrice && (
+                            <span className="text-[10px] font-sans font-medium text-[#2D5837] flex items-center gap-0.5 bg-[#F0F6F2] px-1.5 py-0.5 rounded-md border border-[#CDE3D2]">
+                              <TrendDown size={11} weight="bold" />
+                              <span>Sale</span>
+                            </span>
+                          )}
+                        </div>
+
+                        {item.variantNotes && (
+                          <div className="mt-1 text-[11px] font-sans text-[#78716C]">
+                            <span className="text-[#1C1917] font-medium">Notes:</span> {item.variantNotes}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card Actions Footer */}
+                  <div className="flex items-center justify-between pt-3 mt-3 border-t border-[#EAE6DF] gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        onClick={(e) => handleTogglePurchased(item, e)}
+                        type="button"
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-sans font-medium transition-all active:scale-95 ${
+                          isPurchased
+                            ? "bg-[#F0F6F2] text-[#2D5837] border border-[#CDE3D2]"
+                            : "bg-[#FAF8F5] hover:bg-[#F2EFE9] text-[#1C1917] border border-[#EAE6DF]"
+                        }`}
+                      >
+                        <CheckCircle size={14} weight={isPurchased ? "fill" : "bold"} />
+                        <span>{isPurchased ? "Purchased! 🎉" : "Mark as Bought"}</span>
+                      </button>
+
+                      <button
+                        onClick={(e) => handleToggleSecret(item, e)}
+                        type="button"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-sans font-medium transition-all active:scale-95 ${
+                          item.isSecret
+                            ? "bg-[#FDF2F4] text-[#9F2F44] border border-[#F5D0D6]"
+                            : "bg-[#FAF8F5] text-[#78716C] hover:text-[#1C1917] border border-[#EAE6DF]"
+                        }`}
+                        title={
+                          item.isSecret
+                            ? "Secret surprise gift (hidden from her). Tap to unhide"
+                            : "Tap to hide from her as a secret surprise gift"
+                        }
+                      >
+                        <LockKey size={13} weight={item.isSecret ? "fill" : "bold"} />
+                        <span>{item.isSecret ? "Surprise" : "Make Secret"}</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={(e) => handleDelete(item.id, e)}
+                        type="button"
+                        className="p-2 rounded-xl text-[#A8A29E] hover:text-[#9F2F44] hover:bg-[#FDF2F4] active:scale-90 transition-colors"
+                        title="Delete item"
+                      >
+                        <Trash size={15} />
+                      </button>
+
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs font-sans font-medium active:scale-95 transition-all"
+                      >
+                        <span>Store</span>
+                        <ArrowUpRight size={12} weight="bold" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Add Secret Surprise Gift Modal */}
+      {isAddOpen && (
+        <div
+          onClick={resetAddForm}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4 transition-opacity"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col bg-white rounded-t-3xl sm:rounded-2xl border-t sm:border border-[#EAE6DF] shadow-xl overflow-hidden pb-safe animate-in slide-in-from-bottom duration-200"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-[#EAE6DF]">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-[#FDF2F4] text-[#9F2F44] border border-[#F5D0D6] flex items-center justify-center">
+                  <LockKey size={15} weight="fill" />
+                </div>
+                <div>
+                  <h3 className="font-serif text-lg font-normal text-[#1C1917] leading-tight">
+                    Add Secret Surprise Gift
+                  </h3>
+                  <p className="text-[11px] font-sans text-[#78716C]">
+                    Completely hidden from her wishlist
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={resetAddForm}
+                className="p-1 rounded-full text-[#78716C] hover:text-[#1C1917]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="overflow-y-auto px-5 sm:px-6 py-4 space-y-4 max-h-[calc(92dvh-130px)]">
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-[#FDF2F4] border border-[#F5D0D6] text-xs font-sans text-[#9F2F44]">
+                  {errorMsg}
+                </div>
+              )}
+
+              {/* Paste link & extraction */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-sans font-medium text-[#1C1917]">
+                    Product Link (Optional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handlePasteClipboard}
+                    className="inline-flex items-center gap-1 text-[11px] font-sans text-[#78716C] hover:text-[#1C1917]"
+                  >
+                    <ClipboardText size={12} weight="bold" />
+                    <span>Paste Clipboard</span>
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-[#A8A29E]">
+                      <LinkIcon size={14} />
+                    </div>
+                    <input
+                      type="url"
+                      value={linkInput}
+                      onChange={(e) => setLinkInput(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans text-[#1C1917] placeholder-[#A8A29E] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleExtract()}
+                    disabled={isExtracting || !linkInput.trim()}
+                    className="px-3 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#F2EFE9] border border-[#EAE6DF] text-xs font-sans font-medium text-[#1C1917] disabled:opacity-40 transition-all shrink-0"
+                  >
+                    {isExtracting ? (
+                      <ArrowsClockwise size={14} className="animate-spin text-[#9F2F44]" />
+                    ) : (
+                      "Fetch Details"
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Extraction Preview */}
+              {isExtracting ? (
+                <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] animate-pulse text-center">
+                  <ArrowsClockwise size={18} className="animate-spin text-[#9F2F44] mx-auto mb-1.5" />
+                  <p className="font-serif text-xs text-[#78716C] italic">
+                    Fetching product details...
+                  </p>
+                </div>
+              ) : (
+                imageUrl && (
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF]">
+                    <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-white border border-[#EAE6DF] shrink-0">
+                      <ItemImage
+                        src={imageUrl}
+                        alt="Preview"
+                        productType={productType}
+                        fill
+                        className="object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-sans font-medium uppercase tracking-wider text-[#78716C]">
+                        {brandVendor || "Store"}
+                      </p>
+                      <p className="font-serif text-xs text-[#1C1917] truncate">
+                        {title}
+                      </p>
+                      <p className="font-mono text-xs font-medium text-[#1C1917]">
+                        {currency}{price || "0"}
+                      </p>
+                    </div>
+                  </div>
+                )
+              )}
+
+              {/* Product Name */}
+              <div>
+                <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
+                  Product Name *
+                </label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Polène Numéro Dix Bag"
+                  className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
+                />
+              </div>
+
+              {/* Category */}
+              <div>
+                <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
+                  Category
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {PRODUCT_TYPES.map((pt) => (
+                    <button
+                      key={pt.id}
+                      type="button"
+                      onClick={() => setProductType(pt.id)}
+                      className={`flex items-center gap-1.5 p-2 rounded-xl text-xs font-medium transition-all ${
+                        productType === pt.id
+                          ? "bg-[#1C1917] text-white border border-[#1C1917]"
+                          : "bg-[#FAF8F5] text-[#78716C] border border-[#EAE6DF] hover:bg-[#F2EFE9]"
+                      }`}
+                    >
+                      <span>{getCategoryIcon(pt.id, 12)}</span>
+                      <span>{pt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Brand & Price */}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
+                    Brand / Store
+                  </label>
+                  <input
+                    type="text"
+                    value={brandVendor}
+                    onChange={(e) => setBrandVendor(e.target.value)}
+                    placeholder="e.g. Polène, Zara, Tiffany"
+                    className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
+                    Price & Currency
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value)}
+                      className="px-2 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans font-medium text-[#1C1917] focus:outline-none focus:border-[#1C1917]"
+                    >
+                      <option value="$">$ (USD)</option>
+                      <option value="₱">₱ (PHP)</option>
+                      <option value="€">€ (EUR)</option>
+                      <option value="£">£ (GBP)</option>
+                      <option value="¥">¥ (JPY)</option>
+                      <option value="CA$">CA$ (CAD)</option>
+                      <option value="AU$">AU$ (AUD)</option>
+                      <option value="SG$">SG$ (SGD)</option>
+                      <option value="HK$">HK$ (HKD)</option>
+                    </select>
+                    <input
+                      type="number"
+                      step="any"
+                      value={price}
+                      onChange={(e) => setPrice(e.target.value)}
+                      placeholder="129.99"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-mono text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Secret Gift Notice Box */}
+              <div className="p-3 rounded-xl bg-[#FDF2F4] border border-[#F5D0D6] flex items-start gap-2.5">
+                <LockKey size={16} weight="fill" className="text-[#9F2F44] shrink-0 mt-0.5" />
+                <div className="text-[11px] font-sans text-[#9F2F44] leading-relaxed">
+                  <strong>Surprise mode active:</strong> This gift will be saved with secret status and never appears in her view.
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
+                  Private Notes (Size, Color, Occasion)
+                </label>
+                <input
+                  type="text"
+                  value={variantNotes}
+                  onChange={(e) => setVariantNotes(e.target.value)}
+                  placeholder="e.g. Ordered in Black, for anniversary surprise"
+                  className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
+                />
+              </div>
+            </div>
+
+            {/* Modal Actions Footer */}
+            <div className="p-4 sm:p-5 border-t border-[#EAE6DF] flex items-center gap-3">
+              <button
+                type="button"
+                onClick={resetAddForm}
+                className="flex-1 py-2.5 rounded-xl bg-[#FAF8F5] hover:bg-[#F2EFE9] border border-[#EAE6DF] text-[#78716C] text-xs font-sans font-medium active:scale-98 transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveSurpriseItem}
+                disabled={!title.trim() || isSaving || isExtracting}
+                className="flex-2 py-2.5 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs font-sans font-medium tracking-wide active:scale-98 transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
+              >
+                <LockKey size={15} weight="bold" />
+                <span>{isSaving ? "Saving..." : isExtracting ? "Extracting..." : "Save Secret Surprise"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

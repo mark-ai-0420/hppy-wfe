@@ -1,0 +1,230 @@
+[
+  {
+    "url": "https://www.instagram.com/solelocaleph/p/Ddqg0voozVA/",
+    "title": "XT6 “Shadow Gray Iron Lilac Ash”",
+    "brandVendor": "Sole Locale",
+    "currentPrice": 16500,
+    "originalPrice": 16500,
+    "currency": "₱",
+    "imageUrl": "https://scontent.cdninstagram.com/v/t51.82787-15/822604587_18033881585891086_8033546997145895206_n.jpg?stp=c264.0.792.792a_dst-jpg_e35_s640x640_tt6&_nc_cat=103&ccb=7-5&_nc_sid=18de74&efg=eyJlZmdfdGFnIjoiQ0FST1VTRUxfSVRFTS5iZXN0X2ltYWdlX3VybGdlbi5DMyJ9&_nc_ohc=u83xo937_XwQ7kNvwGCQ8L2&_nc_oc=AdrTPZNuFOr3PwRV6SNKduvLkcYNlz6dZF7apJUmrNmbVZRJbzEiJdEu77BVRjxt5Bg&_nc_zt=23&_nc_ht=scontent.cdninstagram.com&_nc_gid=0w5t-sSOO6KhljDpzvAXPw&_nc_ss=7f689&oh=00_AQMAvxpkbCNh0X3TMotUreA2Bwskt620cMj2qfVwwd9Mmg&oe=6AC3E224",
+    "additionalImages": [],
+    "status": "idea",
+    "priority": "nice_to_have",
+    "productType": "shoes",
+    "isStarred": false,
+    "isSecret": false,
+    "variantNotes": "Women’s 5–8",
+    "occasion": "Birthday",
+    "id": "item-1790841651008",
+    "priceHistory": [
+      {
+        "id": "p-1790841651008",
+        "itemId": "item-1790841651008",
+        "price": 16500,
+        "date": "2026-10-01"
+      }
+    ],
+    "hasPriceDrop": false,
+    "lastCheckedAt": "2026-10-01T08:00:51.008Z",
+    "createdAt": "2026-10-01T08:00:51.008Z",
+    "updatedAt": "2026-10-01T08:00:51.008Z"
+  },
+  {
+    "url": "https://www.instagram.com/solelocaleph/p/DdbEnyzo953/",
+    "title": "XT-6 Nostalgia “Lilac Ash Dawn Pink”",
+    "brandVendor": "Sole Locale",
+    "currentPrice": 10000,
+    "originalPrice": 10000,
+    "currency": "₱",
+    "imageUrl": "https://scontent.cdninstagram.com/v/t51.82787-15/814637251_18033013388891086_6481882985553769468_n.jpg?stp=c265.0.797.796a_dst-jpg_e35_s640x640_tt6&_nc_cat=103&ccb=7-5&_nc_sid=18de74&efg=eyJlZmdfdGFnIjoiQ0FST1VTRUxfSVRFTS5iZXN0X2ltYWdlX3VybGdlbi5DMyJ9&_nc_ohc=I4YJU_UNc3oQ7kNvwG0TKEe&_nc_oc=AdqFtKl61lBDIK6hyhbbEOjTy59qSwsBvFcEk-Qu6oaYJvET2i0GaTAq4DD4U_Olfeo&_nc_zt=23&_nc_ht=scontent.cdninstagram.com&_nc_gid=puHMNMKhBudghIcs9B6RrQ&_nc_ss=7f689&oh=00_AQPCN8MdhAOM9J1DAYKEo_lokANbEWSV8uRPWDsRbEPzZA&oe=6AC3F69F",
+    "additionalImages": [],
+    "status": "idea",
+    "priority": "must_have",
+    "productType": "shoes",
+    "isStarred": true,
+    "isSecret": false,
+    "variantNotes": "Women’s 5–10",
+    "occasion": "Birthday",
+    "id": "item-1790840667096",
+    "priceHistory": [
+      {
+        "id": "p-1790840667096",
+        "itemId": "item-1790840667096",
+        "price": 10000,
+        "date": "2026-10-01"
+      }
+    ],
+    "hasPriceDrop": false,
+    "lastCheckedAt": "2026-10-01T07:44:27.096Z",
+    "createdAt": "2026-10-01T07:44:27.096Z",
+    "updatedAt": "2026-10-01T07:44:27.096Z"
+  },
+  {
+    "id": "item-1",
+    "url": "https://www.mejuri.com/shop/products/croissant-dome-hoops",
+    "title": "Croissant Dôme Hoops - 14k Solid Gold",
+    "brandVendor": "Mejuri",
+    "productType": "jewelry",
+    "isStarred": true,
+    "currentPrice": 398,
+    "originalPrice": 475,
+    "currency": "$",
+    "imageUrl": "https://images.unsplash.com/photo-1630019852942-f89202989a59?q=80&w=900&auto=format&fit=crop",
+    "status": "idea",
+    "priority": "must_have",
+    "isSecret": false,
+    "variantNotes": "14k Solid Yellow Gold (not vermeil)",
+    "occasion": "Birthday",
+    "targetPrice": 400,
+    "hasPriceDrop": true,
+    "priceHistory": [
+      {
+        "id": "p1",
+        "itemId": "item-1",
+        "price": 475,
+        "date": "2026-09-01"
+      },
+      {
+        "id": "p2",
+        "itemId": "item-1",
+        "price": 475,
+        "date": "2026-09-12"
+      },
+      {
+        "id": "p3",
+        "itemId": "item-1",
+        "price": 440,
+        "date": "2026-09-20"
+      },
+      {
+        "id": "p4",
+        "itemId": "item-1",
+        "price": 398,
+        "date": "2026-09-30"
+      }
+    ],
+    "lastCheckedAt": "2026-10-01T08:00:00.000Z",
+    "createdAt": "2026-09-28T10:00:00Z",
+    "updatedAt": "2026-10-01T06:06:03.313Z"
+  },
+  {
+    "id": "item-2",
+    "url": "https://www.byredo.com/us_en/gypsy-water-eau-de-parfum-100ml",
+    "title": "Gypsy Water Eau de Parfum - 100ml",
+    "brandVendor": "Byredo",
+    "productType": "fragrance",
+    "isStarred": true,
+    "currentPrice": 290,
+    "originalPrice": 290,
+    "currency": "$",
+    "imageUrl": "https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?q=80&w=900&auto=format&fit=crop",
+    "status": "planned",
+    "priority": "dream_item",
+    "isSecret": true,
+    "variantNotes": "100ml bottle with complimentary engraving if available",
+    "occasion": "Anniversary",
+    "targetPrice": 260,
+    "hasPriceDrop": false,
+    "priceHistory": [
+      {
+        "id": "p5",
+        "itemId": "item-2",
+        "price": 290,
+        "date": "2026-09-05"
+      },
+      {
+        "id": "p6",
+        "itemId": "item-2",
+        "price": 290,
+        "date": "2026-09-18"
+      },
+      {
+        "id": "p7",
+        "itemId": "item-2",
+        "price": 290,
+        "date": "2026-09-28"
+      }
+    ],
+    "lastCheckedAt": "2026-10-01T08:00:00.000Z",
+    "createdAt": "2026-09-25T14:30:00Z",
+    "updatedAt": "2026-10-01T08:00:00.000Z"
+  },
+  {
+    "id": "item-3",
+    "url": "https://www.polene-paris.com/products/numero-un-nano-noir-graine",
+    "title": "Numéro Un Nano - Textured Black Calf Leather",
+    "brandVendor": "Polène Paris",
+    "productType": "bags",
+    "isStarred": true,
+    "currentPrice": 380,
+    "originalPrice": 420,
+    "currency": "$",
+    "imageUrl": "https://images.unsplash.com/photo-1584917865442-de89df76afd3?q=80&w=900&auto=format&fit=crop",
+    "status": "idea",
+    "priority": "must_have",
+    "isSecret": false,
+    "variantNotes": "Textured Noir (Black) with gold hardware",
+    "occasion": "Christmas",
+    "targetPrice": 390,
+    "hasPriceDrop": true,
+    "priceHistory": [
+      {
+        "id": "p8",
+        "itemId": "item-3",
+        "price": 420,
+        "date": "2026-09-01"
+      },
+      {
+        "id": "p9",
+        "itemId": "item-3",
+        "price": 420,
+        "date": "2026-09-15"
+      },
+      {
+        "id": "p10",
+        "itemId": "item-3",
+        "price": 380,
+        "date": "2026-09-29"
+      }
+    ],
+    "lastCheckedAt": "2026-10-01T08:00:00.000Z",
+    "createdAt": "2026-09-29T08:00:00Z",
+    "updatedAt": "2026-10-01T08:00:00.000Z"
+  },
+  {
+    "id": "item-4",
+    "url": "https://www.apple.com/shop/buy-watch/apple-watch-hermes",
+    "title": "Apple Watch Hermès Single Tour Band - Fauve",
+    "brandVendor": "Apple",
+    "productType": "other",
+    "isStarred": false,
+    "currentPrice": 349,
+    "originalPrice": 349,
+    "currency": "$",
+    "imageUrl": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?q=80&w=900&auto=format&fit=crop",
+    "status": "purchased",
+    "priority": "nice_to_have",
+    "isSecret": true,
+    "variantNotes": "41mm / 42mm size, Barénia calfskin leather",
+    "occasion": "Just Because",
+    "targetPrice": 320,
+    "hasPriceDrop": false,
+    "priceHistory": [
+      {
+        "id": "p11",
+        "itemId": "item-4",
+        "price": 349,
+        "date": "2026-09-10"
+      },
+      {
+        "id": "p12",
+        "itemId": "item-4",
+        "price": 349,
+        "date": "2026-09-25"
+      }
+    ],
+    "lastCheckedAt": "2026-10-01T08:00:00.000Z",
+    "createdAt": "2026-09-20T12:00:00Z",
+    "updatedAt": "2026-10-01T08:00:00.000Z"
+  }
+]
