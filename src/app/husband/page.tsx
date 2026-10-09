@@ -35,6 +35,7 @@ import {
   Link as LinkIcon,
   X,
   ClipboardText,
+  DeviceMobile,
 } from "@phosphor-icons/react";
 import confetti from "canvas-confetti";
 
@@ -47,6 +48,7 @@ export default function HusbandTrackerPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [coupleCode, setCoupleCode] = useState<string>("");
+  const [showPwaTip, setShowPwaTip] = useState(false);
   const coupleCodeRef = React.useRef(coupleCode);
   useEffect(() => {
     coupleCodeRef.current = coupleCode;
@@ -424,6 +426,25 @@ export default function HusbandTrackerPage() {
     [linkInput]
   );
 
+  // Handle incoming shared links from iOS/Android Web Share Target
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedUrl = params.get("url");
+    const sharedText = params.get("text");
+    const incomingLink =
+      sharedUrl ||
+      (sharedText && (sharedText.startsWith("http://") || sharedText.startsWith("https://"))
+        ? sharedText
+        : null);
+
+    if (incomingLink) {
+      setLinkInput(incomingLink);
+      setIsAddOpen(true);
+      handleExtract(incomingLink);
+    }
+  }, [handleExtract]);
+
   const handlePasteClipboard = async () => {
     try {
       const clipText = await navigator.clipboard.readText();
@@ -629,6 +650,17 @@ export default function HusbandTrackerPage() {
             </button>
 
             <button
+              onClick={() => setShowPwaTip(true)}
+              type="button"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-sans font-medium bg-white text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-95 transition-all shadow-none"
+              title="Install HappyWife HQ to home screen"
+            >
+              <DeviceMobile size={13} weight="bold" />
+              <span className="hidden sm:inline">Install HQ</span>
+              <span className="sm:hidden">Install</span>
+            </button>
+
+            <button
               onClick={handleRefreshPrices}
               disabled={isRefreshing}
               type="button"
@@ -796,10 +828,40 @@ export default function HusbandTrackerPage() {
               Retry
             </button>
           </div>
+        ) : items.length === 0 ? (
+          <div className="py-20 text-center rounded-2xl border border-dashed border-[#EAE6DF] bg-white p-8 sm:p-12">
+            <div className="w-14 h-14 rounded-2xl bg-[#0F172A] text-[#FDE68A] flex items-center justify-center mx-auto mb-4 shadow-sm border border-[#334155]">
+              <Gift size={26} weight="fill" />
+            </div>
+            <h4 className="font-serif text-xl font-normal text-[#1C1917]">
+              Your Gift Tracker is Empty
+            </h4>
+            <p className="text-xs sm:text-sm font-sans text-[#78716C] mt-1.5 max-w-sm mx-auto leading-relaxed">
+              Send the wishlist link to your wife so she can start adding gifts, or tap below to plan a secret surprise she won&apos;t see!
+            </p>
+            <div className="mt-6 flex items-center justify-center gap-3 flex-wrap">
+              <button
+                onClick={() => setIsAddOpen(true)}
+                type="button"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs font-sans font-medium transition-all"
+              >
+                <Plus size={14} weight="bold" />
+                <span>Add Surprise Gift</span>
+              </button>
+              <button
+                onClick={handleShareWithWife}
+                type="button"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#EAE6DF] hover:border-[#D5D0C7] text-[#1C1917] text-xs font-sans font-medium transition-all"
+              >
+                <ShareNetwork size={14} weight="bold" />
+                <span>Share Link with Wife</span>
+              </button>
+            </div>
+          </div>
         ) : filteredAndSortedItems.length === 0 ? (
           <div className="py-20 text-center rounded-2xl border border-dashed border-[#EAE6DF] bg-white p-8">
             <p className="font-serif text-sm text-[#78716C] italic">
-              No items match this filter.
+              No items match this category filter.
             </p>
           </div>
         ) : (
@@ -1199,6 +1261,69 @@ export default function HusbandTrackerPage() {
                 <span>{isSaving ? "Saving..." : isExtracting ? "Extracting..." : "Save Secret Surprise"}</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* HappyWife HQ PWA Install Modal */}
+      {showPwaTip && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl relative border border-[#EAE6DF]">
+            <button
+              onClick={() => setShowPwaTip(false)}
+              className="absolute top-4 right-4 p-1.5 rounded-full text-[#78716C] hover:text-[#1C1917] hover:bg-[#FAF8F5]"
+            >
+              <X size={18} weight="bold" />
+            </button>
+
+            <div className="w-14 h-14 rounded-2xl bg-[#0F172A] text-[#FDE68A] flex items-center justify-center mx-auto mb-4 shadow-md border border-[#334155]">
+              <Gift size={28} weight="fill" />
+            </div>
+
+            <h3 className="font-serif text-xl font-normal text-[#1C1917]">
+              Install HappyWife HQ
+            </h3>
+            <p className="text-xs text-[#78716C] mt-1.5 leading-relaxed">
+              Installs your husband gift tracker as a standalone home screen app with stealth dark icon and zero browser toolbars:
+            </p>
+
+            <div className="mt-5 text-left space-y-3.5 bg-[#FAF8F5] border border-[#EAE6DF] p-4 rounded-xl text-xs text-[#78716C]">
+              <div className="font-medium text-[#1C1917] flex items-center gap-1.5 text-xs">
+                <span>iPhone & iPad (Safari)</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-[#1C1917] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+                  1
+                </span>
+                <span>Tap Safari&apos;s <strong>Share</strong> button (box with arrow at the bottom).</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-[#1C1917] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+                  2
+                </span>
+                <span>Scroll down and tap <strong>Add to Home Screen</strong>.</span>
+              </div>
+
+              <div className="pt-2.5 border-t border-[#EAE6DF]">
+                <div className="font-medium text-[#1C1917] mb-1.5">
+                  Android (Chrome)
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[#1C1917] text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+                    •
+                  </span>
+                  <span>Tap Chrome menu (<strong>⋮</strong>) &rarr; tap <strong>Install App</strong> or <strong>Add to Home Screen</strong>.</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowPwaTip(false)}
+              type="button"
+              className="mt-5 w-full py-2.5 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs font-sans font-medium transition-all"
+            >
+              Got it
+            </button>
           </div>
         </div>
       )}

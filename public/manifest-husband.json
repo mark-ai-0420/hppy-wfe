@@ -1,0 +1,28 @@
+{
+  "id": "/husband",
+  "name": "HappyWife HQ",
+  "short_name": "HappyWife HQ",
+  "description": "Gift tracker, secret surprise planner, and deal alerts for husband",
+  "start_url": "/husband",
+  "scope": "/husband",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#0F172A",
+  "share_target": {
+    "action": "/husband",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "icons": [
+    {
+      "src": "/icon-husband.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
