@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { updateServerItem, deleteServerItem } from "@/lib/server-storage";
+import { updateServerItem, deleteServerItem, sanitizeCode } from "@/lib/server-storage";
 
 export async function PATCH(
   req: NextRequest,
@@ -8,7 +8,23 @@ export async function PATCH(
   try {
     const { id } = await params;
     const codeParam = req.nextUrl.searchParams.get("code");
-    const body = await req.json();
+    if (!codeParam || !codeParam.trim()) {
+      return NextResponse.json({ error: "Couple code is required." }, { status: 400 });
+    }
+    try {
+      sanitizeCode(codeParam);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+    }
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "Invalid JSON request payload." },
+        { status: 400 }
+      );
+    }
 
     // Allowlist and validate editable fields
     const safeUpdates: Record<string, unknown> = {};
@@ -87,6 +103,16 @@ export async function DELETE(
   try {
     const { id } = await params;
     const codeParam = req.nextUrl.searchParams.get("code");
+    if (!codeParam || !codeParam.trim()) {
+      return NextResponse.json({ error: "Couple code is required." }, { status: 400 });
+    }
+    try {
+      sanitizeCode(codeParam);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+    }
     const success = await deleteServerItem(id, codeParam);
 
     if (!success) {

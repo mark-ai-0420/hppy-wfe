@@ -83,22 +83,44 @@ export default function HusbandTrackerPage() {
     }, 3500);
   };
 
+  const validateCoupleCode = (code: string): string | null => {
+    const clean = code.trim().toLowerCase();
+    if (!clean) return "Please enter a couple code.";
+    if (!/^[a-z0-9][a-z0-9_-]{1,49}$/.test(clean)) {
+      return "Code must be 2-50 alphanumeric characters (e.g. mark-and-wife).";
+    }
+    const reserved = ["default", "none", "null", "admin", "api", "all", "system", "root", "public", "shared"];
+    if (reserved.includes(clean)) {
+      return `The code '${clean}' is reserved. Please choose another.`;
+    }
+    return null;
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const hasDefaultParam = params.get("default") === "true" || params.get("code") === "";
     const urlCode = params.get("code");
     const storedCode = localStorage.getItem("happywife_couple_code");
 
-    if (hasDefaultParam) {
-      setCoupleCode("");
-      localStorage.removeItem("happywife_couple_code");
-    } else {
-      const active = (urlCode || storedCode || "").trim().toLowerCase();
-      if (active) {
+    if (urlCode !== null) {
+      if (!validateCoupleCode(urlCode)) {
+        const active = urlCode.trim().toLowerCase();
         setCoupleCode(active);
         localStorage.setItem("happywife_couple_code", active);
+      } else {
+        setCoupleCode("");
+        localStorage.removeItem("happywife_couple_code");
       }
+    } else if (storedCode) {
+      if (!validateCoupleCode(storedCode)) {
+        const active = storedCode.trim().toLowerCase();
+        setCoupleCode(active);
+      } else {
+        setCoupleCode("");
+        localStorage.removeItem("happywife_couple_code");
+      }
+    } else {
+      setCoupleCode("");
     }
 
     // Check device PIN lock status
@@ -159,7 +181,7 @@ export default function HusbandTrackerPage() {
   }, []);
 
   useEffect(() => {
-    if (!isLocked) return;
+    if (!isLocked || !coupleCode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (/^[0-9]$/.test(e.key)) {
         handlePinDigit(e.key);
@@ -171,7 +193,7 @@ export default function HusbandTrackerPage() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isLocked, handlePinDigit, handlePinBackspace]);
+  }, [isLocked, coupleCode, handlePinDigit, handlePinBackspace]);
 
   const handleLockHq = () => {
     localStorage.removeItem("happywife_hq_unlocked");
@@ -185,11 +207,16 @@ export default function HusbandTrackerPage() {
 
   const fetchItems = useCallback(async () => {
     const currentSeq = ++fetchSeqRef.current;
+    if (!coupleCode || !coupleCode.trim()) {
+      if (currentSeq === fetchSeqRef.current) {
+        setItems([]);
+        setIsLoading(false);
+      }
+      return;
+    }
     setLoadError(null);
     try {
-      const url = coupleCode
-        ? `/api/items?role=husband&code=${encodeURIComponent(coupleCode)}`
-        : "/api/items?role=husband";
+      const url = `/api/items?role=husband&code=${encodeURIComponent(coupleCode)}`;
       const res = await fetch(url);
       if (res.ok) {
         const data: WishlistItem[] = await res.json();
@@ -215,11 +242,11 @@ export default function HusbandTrackerPage() {
   }, [coupleCode]);
 
   useEffect(() => {
-    if (!isInitialized || isLocked) return;
+    if (!isInitialized || isLocked || !coupleCode) return;
     fetchItems();
     const interval = setInterval(fetchItems, 6000);
     return () => clearInterval(interval);
-  }, [isInitialized, isLocked, fetchItems]);
+  }, [isInitialized, isLocked, coupleCode, fetchItems]);
 
   const handleShareWithWife = async () => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -687,6 +714,70 @@ export default function HusbandTrackerPage() {
     }
   };
 
+  if (!coupleCode) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center min-h-[100dvh] bg-[#090D16] text-white px-4 py-8 select-none relative">
+        {toastMessage && (
+          <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#1C1917] text-white px-4 py-2.5 rounded-full shadow-lg text-xs font-sans font-medium flex items-center gap-2 border border-[#334155] animate-in fade-in slide-in-from-top-2">
+            <Sparkle size={14} weight="fill" className="text-[#FDE68A]" />
+            <span>{toastMessage}</span>
+          </div>
+        )}
+
+        <div className="max-w-xs w-full flex flex-col items-center text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-[#0F172A] border border-[#334155] flex items-center justify-center text-[#FDE68A] shadow-xl">
+            <LockKey size={32} weight="fill" />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <h1 className="font-serif text-2xl font-normal tracking-tight text-white italic">
+              HappyWife
+            </h1>
+            <span className="text-[10px] font-sans font-semibold tracking-wider px-2 py-0.5 rounded-full bg-[#1E293B] text-[#FDE68A] border border-[#334155]">
+              HQ
+            </span>
+          </div>
+
+          <p className="text-xs font-sans text-[#94A3B8] leading-relaxed">
+            Please enter your private Couple Code to connect to your wife&apos;s wishlist:
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const el = document.getElementById("husband-couple-code-input") as HTMLInputElement;
+              const val = (el?.value || "").trim().toLowerCase();
+              const err = validateCoupleCode(val);
+              if (err) {
+                showToast(err);
+                return;
+              }
+              setCoupleCode(val);
+              localStorage.setItem("happywife_couple_code", val);
+              const url = new URL(window.location.href);
+              url.searchParams.set("code", val);
+              window.location.href = url.toString();
+            }}
+            className="w-full space-y-2.5"
+          >
+            <input
+              type="text"
+              id="husband-couple-code-input"
+              placeholder="e.g. mark-and-wife"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0F172A] border border-[#334155] text-xs font-mono text-white text-center placeholder-[#64748B] focus:outline-none focus:border-[#FDE68A]"
+            />
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-[#FDE68A] hover:bg-[#FCD34D] text-[#090D16] text-xs font-sans font-semibold tracking-wide transition-all active:scale-98"
+            >
+              Connect to Wishlist
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   if (isLocked) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[100dvh] bg-[#090D16] text-white px-4 py-8 select-none">
@@ -780,26 +871,20 @@ export default function HusbandTrackerPage() {
               type="button"
               onClick={() => {
                 const code = prompt(
-                  "Enter the private Couple Code from your wife (or leave blank for Primary Account):",
+                  "Enter the private Couple Code from your wife:",
                   coupleCode || ""
                 );
                 if (code !== null) {
-                  const clean = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-                  if (clean === "default" || clean === "none" || clean === "null") {
-                    alert("That code is reserved.");
+                  const clean = code.trim().toLowerCase();
+                  const err = validateCoupleCode(clean);
+                  if (err) {
+                    alert(err);
                     return;
                   }
-                  if (clean) {
-                    localStorage.setItem("happywife_couple_code", clean);
-                    const url = new URL(window.location.href);
-                    url.searchParams.set("code", clean);
-                    window.location.href = url.toString();
-                  } else {
-                    localStorage.removeItem("happywife_couple_code");
-                    const url = new URL(window.location.href);
-                    url.searchParams.delete("code");
-                    window.location.href = url.toString();
-                  }
+                  localStorage.setItem("happywife_couple_code", clean);
+                  const url = new URL(window.location.href);
+                  url.searchParams.set("code", clean);
+                  window.location.href = url.toString();
                 }
               }}
               className="text-xs text-[#94A3B8] hover:text-[#FDE68A] underline transition-colors"

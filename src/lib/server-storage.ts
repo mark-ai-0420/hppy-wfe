@@ -3,7 +3,6 @@ import path from "path";
 import os from "os";
 import { Redis } from "@upstash/redis";
 import { WishlistItem, inferProductType } from "@/types/wishlist";
-import { INITIAL_WISHLIST_ITEMS } from "@/lib/storage";
 
 let redisClient: Redis | null = null;
 
@@ -18,9 +17,38 @@ function getRedis(): Redis | null {
   return null;
 }
 
-function getRedisKey(code?: string | null): string {
+const RESERVED_CODES = new Set([
+  "default",
+  "none",
+  "null",
+  "admin",
+  "api",
+  "all",
+  "system",
+  "root",
+  "public",
+  "shared",
+]);
+
+export function sanitizeCode(code?: string | null): string {
+  if (!code || typeof code !== "string") {
+    throw new Error("Invalid couple code: code is required");
+  }
+  const clean = code.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]{1,49}$/.test(clean)) {
+    throw new Error(
+      "Invalid couple code: must be 2-50 alphanumeric characters (letters, numbers, hyphens, underscores)"
+    );
+  }
+  if (RESERVED_CODES.has(clean)) {
+    throw new Error("Invalid couple code: reserved identifier");
+  }
+  return clean;
+}
+
+function getRedisKey(code: string): string {
   const safe = sanitizeCode(code);
-  return safe ? `hppy:wishlist:${safe}` : "hppy:wishlist:default";
+  return `hppy:wishlist:${safe}`;
 }
 
 // In serverless environments like Vercel, process.cwd() is read-only.
@@ -29,53 +57,41 @@ const DATA_DIR = process.env.VERCEL
   ? path.join(os.tmpdir(), "hppy-wfe-data")
   : path.join(process.cwd(), "data");
 
-export function sanitizeCode(code?: string | null): string | null {
-  if (!code) return null;
-  const clean = code.trim().toLowerCase();
-  if (clean === "default" || clean === "none" || clean === "null") {
-    throw new Error("Invalid couple code: reserved identifier");
+const EPOCH_FILE = path.join(DATA_DIR, ".epoch");
+
+async function getLocalFsEpoch(): Promise<string> {
+  try {
+    const raw = await fs.readFile(EPOCH_FILE, "utf-8");
+    return raw.trim() || "0";
+  } catch {
+    return "0";
   }
-  if (clean.length > 50) {
-    throw new Error("Invalid couple code: maximum length is 50 characters");
-  }
-  const filtered = clean.replace(/[^a-z0-9_-]/g, "");
-  if (!filtered) {
-    return null;
-  }
-  return filtered;
 }
 
-function getDataFilePath(code?: string | null): string {
+async function bumpLocalFsEpoch(): Promise<string> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const newEpoch = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tempEpoch = `${EPOCH_FILE}.tmp.${Date.now()}`;
+  await fs.writeFile(tempEpoch, newEpoch, "utf-8");
+  await fs.rename(tempEpoch, EPOCH_FILE);
+  return newEpoch;
+}
+
+function getDataFilePath(code: string): string {
   const safe = sanitizeCode(code);
-  return safe ? path.join(DATA_DIR, `wishlist_${safe}.json`) : path.join(DATA_DIR, "wishlist.json");
+  return path.join(DATA_DIR, `wishlist_${safe}.json`);
 }
 
-function getLockKey(code?: string | null): string {
+function getLockKey(code: string): string {
   const redis = getRedis();
   return redis ? getRedisKey(code) : getDataFilePath(code);
 }
 
-async function ensureDataFile(code?: string | null): Promise<string> {
+async function ensureDataFile(code: string): Promise<string> {
   const filePath = getDataFilePath(code);
-  await fs.mkdir(DATA_DIR, { recursive: true });
   try {
-    let initialContent = JSON.stringify(INITIAL_WISHLIST_ITEMS, null, 2);
-
-    // If running in serverless and creating default file, seed from bundled data/wishlist.json if present
-    if (process.env.VERCEL) {
-      try {
-        const bundledPath = code
-          ? path.join(process.cwd(), "data", `wishlist_${sanitizeCode(code)}.json`)
-          : path.join(process.cwd(), "data", "wishlist.json");
-        const bundled = await fs.readFile(bundledPath, "utf-8");
-        if (bundled) {
-          initialContent = bundled;
-        }
-      } catch {
-        // Bundled file not found, fall back to initialContent
-      }
-    }
-
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const initialContent = JSON.stringify([], null, 2);
     // Exclusive write flag 'wx' only creates if the file does not already exist
     await fs.writeFile(
       filePath,
@@ -85,7 +101,7 @@ async function ensureDataFile(code?: string | null): Promise<string> {
   } catch (err: unknown) {
     // If the file already exists (EEXIST), do not overwrite it
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
-      console.warn("ensureDataFile write warning:", err);
+      console.warn("ensureDataFile write warning: failed to initialize data file");
     }
   }
   return filePath;
@@ -95,18 +111,41 @@ export async function readServerItems(
   role?: "wife" | "husband",
   code?: string | null
 ): Promise<WishlistItem[]> {
+  const safeCode = sanitizeCode(code);
   try {
     const redis = getRedis();
     let items: WishlistItem[];
 
     if (redis) {
-      const key = getRedisKey(code);
+      const key = getRedisKey(safeCode);
       const data = await redis.get<WishlistItem[]>(key);
-      items = Array.isArray(data) ? data : INITIAL_WISHLIST_ITEMS;
+      if (data !== null && !Array.isArray(data)) {
+        throw new Error(
+          "Invalid storage data in Redis: expected an array"
+        );
+      }
+      items = Array.isArray(data) ? data : [];
     } else {
-      const filePath = await ensureDataFile(code);
-      const raw = await fs.readFile(filePath, "utf-8");
-      items = JSON.parse(raw);
+      const filePath = await ensureDataFile(safeCode);
+      let raw: string;
+      try {
+        raw = await fs.readFile(filePath, "utf-8");
+      } catch {
+        throw new Error("Failed to read wishlist storage file");
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw new Error("Corrupted storage file: failed to parse wishlist JSON");
+      }
+      if (!Array.isArray(parsed)) {
+        throw new Error(
+          "Invalid storage data: expected an array"
+        );
+      }
+      items = parsed;
     }
 
     if (role === "wife") {
@@ -119,43 +158,238 @@ export async function readServerItems(
     }
 
     return items;
-  } catch (error) {
-    console.error("Error reading server items:", error);
-    throw error;
+  } catch {
+    console.error("Error reading server items: storage read failed");
+    throw new Error("Failed to read server items");
   }
+}
+
+export interface LockContext {
+  token: string;
+  lockKey: string;
+  epoch: string;
 }
 
 export async function writeServerItems(
   items: WishlistItem[],
-  code?: string | null
+  code?: string | null,
+  lockContext?: LockContext
 ): Promise<void> {
+  const safeCode = sanitizeCode(code);
   const redis = getRedis();
   if (redis) {
-    const key = getRedisKey(code);
+    const key = getRedisKey(safeCode);
+    if (lockContext) {
+      // Atomic Lua check:
+      // KEYS[1] = wishlist key ("hppy:wishlist:<safe>")
+      // KEYS[2] = lock key ("hppy:lock:<lockName>")
+      // KEYS[3] = epoch key ("hppy:epoch")
+      // ARGV[1] = JSON items
+      // ARGV[2] = lock token
+      // ARGV[3] = expected epoch
+      const fencedWriteScript = `
+        local currentLock = redis.call("get", KEYS[2])
+        if currentLock ~= ARGV[2] then
+          return -1
+        end
+        local currentEpoch = redis.call("get", KEYS[3]) or "0"
+        if tostring(currentEpoch) ~= tostring(ARGV[3]) then
+          return -2
+        end
+        redis.call("set", KEYS[1], ARGV[1])
+        return 1
+      `;
+      const res = await redis.eval(
+        fencedWriteScript,
+        [key, lockContext.lockKey, "hppy:epoch"],
+        [JSON.stringify(items), lockContext.token, lockContext.epoch]
+      );
+      if (res === -1) {
+        throw new Error("Storage write rejected: lease expired or owned by another worker");
+      }
+      if (res === -2) {
+        throw new Error("Storage write rejected: database was cleared during operation");
+      }
+      return;
+    }
+
     await redis.set(key, items);
     return;
   }
 
-  const filePath = await ensureDataFile(code);
-  const tempFile = `${filePath}.tmp.${Date.now()}`;
-  await fs.writeFile(tempFile, JSON.stringify(items, null, 2), "utf-8");
+  const filePath = await ensureDataFile(safeCode);
+  const fileContent = JSON.stringify(items, null, 2);
+  const tempFile = `${filePath}.tmp.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+  await fs.writeFile(tempFile, fileContent, "utf-8");
+  if (lockContext) {
+    const preRenameEpoch = await getLocalFsEpoch();
+    if (lockContext.epoch !== preRenameEpoch) {
+      await fs.unlink(tempFile).catch(() => {});
+      throw new Error("Storage write rejected: local database was cleared during operation");
+    }
+  }
   await fs.rename(tempFile, filePath);
+  if (lockContext) {
+    const postRenameEpoch = await getLocalFsEpoch();
+    if (lockContext.epoch !== postRenameEpoch) {
+      const currentContent = await fs.readFile(filePath, "utf-8").catch(() => null);
+      if (currentContent === fileContent) {
+        await fs.unlink(filePath).catch(() => {});
+      }
+      throw new Error("Storage write rejected: local database was cleared during operation");
+    }
+  }
 }
 
-// File-level mutex locks to prevent race conditions during concurrent read-modify-write
+// Distributed and process mutex locks to prevent race conditions during concurrent read-modify-write
 const fileLocks = new Map<string, Promise<unknown>>();
+const activeExecutions = new Set<Promise<unknown>>();
+let localClearPromise: Promise<void> | null = null;
 
-function withLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
-  const currentLock = fileLocks.get(filePath) || Promise.resolve();
+async function acquireDistributedLock(
+  lockName: string,
+  ttlSeconds = 15,
+  maxWaitMs = 5000
+): Promise<{ release: () => Promise<void>; context?: LockContext }> {
+  const redis = getRedis();
+  if (!redis) {
+    const fsEpoch = await getLocalFsEpoch();
+    return {
+      release: async () => {},
+      context: { token: "local", lockKey: lockName, epoch: fsEpoch },
+    };
+  }
+
+  const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const fullLockKey = `hppy:lock:${lockName}`;
+  const start = Date.now();
+
+  // Atomic Lua script to check maintenance, acquire lock with NX/EX, and capture current epoch
+  const acquireScript = `
+    if ARGV[3] ~= "global_clear" then
+      local isClearing = redis.call("get", "hppy:lock:global_clear")
+      if isClearing then
+        return {"BUSY"}
+      end
+    end
+    if redis.call("set", KEYS[1], ARGV[1], "NX", "EX", tonumber(ARGV[2])) then
+      local epoch = redis.call("get", "hppy:epoch") or "0"
+      return {"OK", tostring(epoch)}
+    else
+      return {"LOCKED"}
+    end
+  `;
+
+  while (Date.now() - start < maxWaitMs) {
+    try {
+      const res = await redis.eval(
+        acquireScript,
+        [fullLockKey],
+        [token, String(ttlSeconds), lockName]
+      ) as unknown;
+
+      const [status, epochVal] = Array.isArray(res) ? (res as [string, string?]) : [res];
+
+      if (status === "BUSY") {
+        throw new Error("Storage operation temporarily unavailable: database maintenance in progress");
+      }
+
+      if (status === "OK") {
+        const epoch = String(epochVal ?? "0");
+
+        // Periodic lease renewal (heartbeat) while worker holds the lock
+        let renewTimer: NodeJS.Timeout | null = null;
+        if (ttlSeconds > 1) {
+          renewTimer = setInterval(async () => {
+            try {
+              const renewScript = `
+                if redis.call("get", KEYS[1]) == ARGV[1] then
+                  return redis.call("expire", KEYS[1], tonumber(ARGV[2]))
+                else
+                  return 0
+                end
+              `;
+              await redis.eval(renewScript, [fullLockKey], [token, String(ttlSeconds)]);
+            } catch {
+              // ignore renewal error
+            }
+          }, Math.max(1000, Math.floor((ttlSeconds * 1000) / 3)));
+        }
+
+        const release = async () => {
+          if (renewTimer) {
+            clearInterval(renewTimer);
+            renewTimer = null;
+          }
+          try {
+            // Atomic token-checked release via Lua script
+            const releaseScript = `
+              if redis.call("get", KEYS[1]) == ARGV[1] then
+                return redis.call("del", KEYS[1])
+              else
+                return 0
+              end
+            `;
+            await redis.eval(releaseScript, [fullLockKey], [token]);
+          } catch {
+            // ignore release failures
+          }
+        };
+
+        return {
+          release,
+          context: { token, lockKey: fullLockKey, epoch },
+        };
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("database maintenance")) {
+        throw err;
+      }
+      console.error("Redis lock error:", err);
+      throw new Error("Storage lock service unavailable");
+    }
+    await new Promise((r) => setTimeout(r, 40 + Math.random() * 40));
+  }
+
+  // Fail-closed to prevent concurrent write races
+  throw new Error("Storage operation timeout: concurrent update in progress");
+}
+
+function withLock<T>(lockKey: string, fn: (ctx?: LockContext) => Promise<T>): Promise<T> {
+  const isClear = lockKey === "global_clear";
+
+  const execute = async (): Promise<T> => {
+    // If not clearing, wait if a local clear operation is currently running
+    while (!isClear && localClearPromise) {
+      await localClearPromise;
+    }
+
+    const { release, context } = await acquireDistributedLock(lockKey);
+    let executionPromise: Promise<T> | null = null;
+    try {
+      executionPromise = fn(context);
+      if (!isClear) {
+        activeExecutions.add(executionPromise);
+      }
+      return await executionPromise;
+    } finally {
+      if (!isClear && executionPromise) {
+        activeExecutions.delete(executionPromise);
+      }
+      await release();
+    }
+  };
+
+  const currentLock = fileLocks.get(lockKey) || Promise.resolve();
   const nextLock = currentLock
-    .then(fn, fn)
+    .then(execute, execute)
     .finally(() => {
-      if (fileLocks.get(filePath) === nextLock) {
-        fileLocks.delete(filePath);
+      if (fileLocks.get(lockKey) === nextLock) {
+        fileLocks.delete(lockKey);
       }
     });
 
-  fileLocks.set(filePath, nextLock);
+  fileLocks.set(lockKey, nextLock);
   return nextLock as Promise<T>;
 }
 
@@ -166,10 +400,11 @@ export async function createServerItem(
   >,
   code?: string | null
 ): Promise<WishlistItem> {
-  const lockKey = getLockKey(code);
+  const safeCode = sanitizeCode(code);
+  const lockKey = getLockKey(safeCode);
 
-  return withLock(lockKey, async () => {
-    const current = await readServerItems("husband", code);
+  return withLock(lockKey, async (ctx) => {
+    const current = await readServerItems("husband", safeCode);
     const now = new Date().toISOString();
     const id = "item-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
 
@@ -193,7 +428,7 @@ export async function createServerItem(
     };
 
     const updated = [newItem, ...current];
-    await writeServerItems(updated, code);
+    await writeServerItems(updated, safeCode, ctx);
     return newItem;
   });
 }
@@ -203,10 +438,11 @@ export async function updateServerItem(
   updates: Partial<WishlistItem>,
   code?: string | null
 ): Promise<WishlistItem | null> {
-  const lockKey = getLockKey(code);
+  const safeCode = sanitizeCode(code);
+  const lockKey = getLockKey(safeCode);
 
-  return withLock(lockKey, async () => {
-    const current = await readServerItems("husband", code);
+  return withLock(lockKey, async (ctx) => {
+    const current = await readServerItems("husband", safeCode);
     const idx = current.findIndex((i) => i.id === id);
     if (idx === -1) return null;
 
@@ -243,7 +479,7 @@ export async function updateServerItem(
     };
 
     current[idx] = updatedItem;
-    await writeServerItems(current, code);
+    await writeServerItems(current, safeCode, ctx);
     return updatedItem;
   });
 }
@@ -252,14 +488,118 @@ export async function deleteServerItem(
   id: string,
   code?: string | null
 ): Promise<boolean> {
-  const lockKey = getLockKey(code);
+  const safeCode = sanitizeCode(code);
+  const lockKey = getLockKey(safeCode);
 
-  return withLock(lockKey, async () => {
-    const current = await readServerItems("husband", code);
+  return withLock(lockKey, async (ctx) => {
+    const current = await readServerItems("husband", safeCode);
     const filtered = current.filter((i) => i.id !== id);
     if (filtered.length === current.length) return false;
 
-    await writeServerItems(filtered, code);
+    await writeServerItems(filtered, safeCode, ctx);
     return true;
+  });
+}
+
+export async function clearAllServerItems(): Promise<{ success: boolean; clearedCount: number }> {
+  return withLock("global_clear", async (ctx) => {
+    // Set up local barrier so new local mutations wait until clear finishes
+    let notifyClearDone: () => void = () => {};
+    localClearPromise = new Promise<void>((resolve) => {
+      notifyClearDone = resolve;
+    });
+
+    try {
+      // Drain and wait ONLY for operations actively executing their critical section!
+      // Any queued operations waiting for locks are held at localClearPromise outside activeExecutions.
+      if (activeExecutions.size > 0) {
+        await Promise.allSettled(Array.from(activeExecutions));
+      }
+
+      const redis = getRedis();
+
+      if (redis) {
+        if (!ctx?.token) {
+          throw new Error("Missing lock context for clear operation");
+        }
+
+        // Atomic Lua clear script: verifies token, increments epoch, and deletes wishlist keys atomically
+        const atomicClearScript = `
+          local currentLock = redis.call("get", KEYS[1])
+          if currentLock ~= ARGV[1] then
+            return -1
+          end
+          redis.call("incr", "hppy:epoch")
+          local keys = redis.call("keys", "hppy:wishlist:*")
+          local count = 0
+          for _, k in ipairs(keys) do
+            if redis.call("del", k) == 1 then
+              count = count + 1
+            end
+          end
+          return count
+        `;
+
+        const res = (await redis.eval(
+          atomicClearScript,
+          [ctx.lockKey],
+          [ctx.token]
+        )) as number;
+
+        if (res === -1) {
+          throw new Error("Clear operation rejected: global clear lease expired");
+        }
+
+        // Best-effort cleanup of local files in dev; do not fail if filesystem is read-only (e.g. Vercel)
+        try {
+          await bumpLocalFsEpoch();
+          const files = await fs.readdir(DATA_DIR);
+          for (const file of files) {
+            if (file.startsWith("wishlist") && file.endsWith(".json")) {
+              await fs.unlink(path.join(DATA_DIR, file)).catch(() => {});
+            }
+          }
+        } catch {
+          // Ignore local filesystem errors in serverless/read-only environments
+        }
+
+        // Final verification that the global clear lock was not lost
+        const currentLock = await redis.get(ctx.lockKey);
+        if (currentLock !== ctx.token) {
+          throw new Error("Clear operation timed out: global lock lease expired during execution");
+        }
+
+        return { success: true, clearedCount: res };
+      }
+
+      // Local filesystem mode (when Redis is not configured):
+      await bumpLocalFsEpoch();
+      let count = 0;
+
+      try {
+        const files = await fs.readdir(DATA_DIR);
+        for (const file of files) {
+          if (file.startsWith("wishlist") && file.endsWith(".json")) {
+            try {
+              await fs.unlink(path.join(DATA_DIR, file));
+              count++;
+            } catch (unlinkErr: unknown) {
+              if ((unlinkErr as NodeJS.ErrnoException).code !== "ENOENT") {
+                throw unlinkErr;
+              }
+            }
+          }
+        }
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw err;
+        }
+      }
+
+      return { success: true, clearedCount: count };
+    } finally {
+      localClearPromise = null;
+      notifyClearDone();
+    }
   });
 }

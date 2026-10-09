@@ -1,10 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readServerItems, createServerItem } from "@/lib/server-storage";
+import { readServerItems, createServerItem, sanitizeCode } from "@/lib/server-storage";
 
 export async function GET(req: NextRequest) {
   try {
     const roleParam = req.nextUrl.searchParams.get("role");
     const codeParam = req.nextUrl.searchParams.get("code");
+    if (!codeParam || !codeParam.trim()) {
+      return NextResponse.json({ error: "Couple code is required." }, { status: 400 });
+    }
+    try {
+      sanitizeCode(codeParam);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+    }
     const role = roleParam === "wife" ? "wife" : "husband";
     const items = await readServerItems(role, codeParam);
     return NextResponse.json(items);
@@ -23,10 +33,20 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const codeParam = req.nextUrl.searchParams.get("code");
-    const body = await req.json();
+    if (!codeParam || !codeParam.trim()) {
+      return NextResponse.json({ error: "Couple code is required." }, { status: 400 });
+    }
+    try {
+      sanitizeCode(codeParam);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+    }
+    const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json(
-        { error: "Invalid request payload." },
+        { error: "Invalid JSON request payload." },
         { status: 400 }
       );
     }

@@ -33,6 +33,19 @@ import {
   Tag,
 } from "@phosphor-icons/react";
 
+function validateCoupleCode(code: string): string | null {
+  const clean = code.trim().toLowerCase();
+  if (!clean) return "Please enter a couple code.";
+  if (!/^[a-z0-9][a-z0-9_-]{1,49}$/.test(clean)) {
+    return "Code must be 2-50 alphanumeric characters (letters, numbers, hyphens, underscores).";
+  }
+  const reserved = ["default", "none", "null", "admin", "api", "all", "system", "root", "public", "shared"];
+  if (reserved.includes(clean)) {
+    return `The code '${clean}' is reserved. Please choose another.`;
+  }
+  return null;
+}
+
 export default function WifeMainWishlistPage() {
   const [items, setItems] = useState<WishlistItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -89,9 +102,16 @@ export default function WifeMainWishlistPage() {
   const fetchWifeItems = React.useCallback(async (codeToUse?: string) => {
     const code = codeToUse !== undefined ? codeToUse : coupleCode;
     const currentSeq = ++fetchSeqRef.current;
+    if (!code || !code.trim()) {
+      if (currentSeq === fetchSeqRef.current) {
+        setItems([]);
+        setIsLoading(false);
+      }
+      return;
+    }
     setLoadError(null);
     try {
-      const url = code ? `/api/items?role=wife&code=${encodeURIComponent(code)}` : `/api/items?role=wife`;
+      const url = `/api/items?role=wife&code=${encodeURIComponent(code)}`;
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
@@ -120,30 +140,35 @@ export default function WifeMainWishlistPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const hasDefaultParam = params.get("default") === "true";
     const urlCode = params.get("code");
     const storedCode = localStorage.getItem("happywife_couple_code");
     const storedHusband = localStorage.getItem("happywife_husband_name") || "";
-    const isSetupCompleted = localStorage.getItem("happywife_setup_completed") === "true";
 
-    if (hasDefaultParam) {
-      setCoupleCode("");
-      localStorage.removeItem("happywife_couple_code");
-      localStorage.setItem("happywife_setup_completed", "true");
-    } else if (urlCode && urlCode.trim()) {
-      const active = urlCode.trim().toLowerCase();
-      setCoupleCode(active);
-      localStorage.setItem("happywife_couple_code", active);
-      localStorage.setItem("happywife_setup_completed", "true");
+    if (urlCode !== null) {
+      if (!validateCoupleCode(urlCode)) {
+        const active = urlCode.trim().toLowerCase();
+        setCoupleCode(active);
+        localStorage.setItem("happywife_couple_code", active);
+        setShowOnboardingModal(false);
+      } else {
+        // Explicitly supplied invalid or reserved URL code: do not fall back to old storedCode!
+        setCoupleCode("");
+        localStorage.removeItem("happywife_couple_code");
+        setShowOnboardingModal(true);
+      }
     } else if (storedCode) {
-      const active = storedCode.trim().toLowerCase();
-      setCoupleCode(active);
-      localStorage.setItem("happywife_setup_completed", "true");
-    } else if (isSetupCompleted) {
-      // Primary owner or previously selected default
-      setCoupleCode("");
+      if (!validateCoupleCode(storedCode)) {
+        const active = storedCode.trim().toLowerCase();
+        setCoupleCode(active);
+        setShowOnboardingModal(false);
+      } else {
+        setCoupleCode("");
+        localStorage.removeItem("happywife_couple_code");
+        setShowOnboardingModal(true);
+      }
     } else {
-      // First-time visitor without a couple code
+      // Every user starts with the modal until they create or join a private couple space
+      setCoupleCode("");
       setShowOnboardingModal(true);
     }
 
@@ -154,7 +179,7 @@ export default function WifeMainWishlistPage() {
   }, []);
 
   useEffect(() => {
-    if (!isInitialized) return;
+    if (!isInitialized || !coupleCode) return;
     fetchWifeItems();
     const interval = setInterval(() => fetchWifeItems(), 8000);
     return () => clearInterval(interval);
@@ -274,61 +299,43 @@ export default function WifeMainWishlistPage() {
 
   const generateRandomCoupleCode = () => {
     const adjectives = ["happy", "sweet", "cozy", "golden", "starry", "sunny", "lovely", "lucky", "velvet", "blessed"];
-    const nouns = ["couple", "hearts", "duo", "spouses", "partners", "lovers", "family", "story", "forever", "together"];
+    const nouns = ["hearts", "duo", "spouses", "partners", "lovers", "family", "story", "nest", "haven", "oasis"];
     const randAdj = adjectives[Math.floor(Math.random() * adjectives.length)];
     const randNoun = nouns[Math.floor(Math.random() * nouns.length)];
-    const randNum = Math.floor(100 + Math.random() * 900);
+    const randNum = Math.floor(1000 + Math.random() * 9000);
     return `${randAdj}-${randNoun}-${randNum}`;
   };
 
   const handleCompleteOnboardingCreate = (code: string) => {
-    const clean = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    if (!clean) {
-      showToast("Please enter a couple code.");
-      return;
-    }
-    if (clean === "default" || clean === "none" || clean === "null") {
-      showToast("That code is reserved. Please choose another.");
-      return;
-    }
-    if (clean.length > 50) {
-      showToast("Couple code cannot exceed 50 characters.");
+    const clean = code.trim().toLowerCase();
+    const err = validateCoupleCode(clean);
+    if (err) {
+      showToast(err);
       return;
     }
     setCoupleCode(clean);
     localStorage.setItem("happywife_couple_code", clean);
-    localStorage.setItem("happywife_setup_completed", "true");
     setOnboardingCreatedCode(clean);
     const url = new URL(window.location.href);
     url.searchParams.set("code", clean);
-    url.searchParams.delete("default");
     window.history.replaceState({}, "", url.toString());
     showToast(`✨ Created private space: ${clean}`);
   };
 
   const handleCompleteOnboardingJoin = (code: string) => {
-    const clean = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-    if (!clean) {
-      showToast("Please enter your spouse's couple code.");
+    const clean = code.trim().toLowerCase();
+    const err = validateCoupleCode(clean);
+    if (err) {
+      showToast(err);
       return;
     }
     setCoupleCode(clean);
     localStorage.setItem("happywife_couple_code", clean);
-    localStorage.setItem("happywife_setup_completed", "true");
     setShowOnboardingModal(false);
     const url = new URL(window.location.href);
     url.searchParams.set("code", clean);
-    url.searchParams.delete("default");
     window.history.replaceState({}, "", url.toString());
     showToast(`💖 Connected to couple space: ${clean}`);
-  };
-
-  const handleSelectPrimaryOwner = () => {
-    setCoupleCode("");
-    localStorage.removeItem("happywife_couple_code");
-    localStorage.setItem("happywife_setup_completed", "true");
-    setShowOnboardingModal(false);
-    showToast("Connected as Primary Account (Mark & Wife)");
   };
 
   const handleQuickSubmit = (e: React.FormEvent) => {
@@ -1366,47 +1373,32 @@ export default function WifeMainWishlistPage() {
                     type="button"
                     onClick={async () => {
                       const clean = (draftCoupleCode || "").trim().toLowerCase();
-                      if (clean === "default" || clean === "none" || clean === "null") {
-                        showToast(`The code '${clean}' is reserved. Please choose another code.`);
-                        return;
-                      }
-                      if (clean.length > 50) {
-                        showToast("Couple code cannot exceed 50 characters.");
+                      const err = validateCoupleCode(clean);
+                      if (err) {
+                        showToast(err);
                         return;
                       }
 
                       setIsLoading(true);
-                      if (clean) {
-                        try {
-                          const testRes = await fetch(`/api/items?role=wife&code=${encodeURIComponent(clean)}`);
-                          if (!testRes.ok) {
-                            showToast("Invalid couple code or server error.");
-                            setIsLoading(false);
-                            return;
-                          }
-                          const data = await testRes.json();
-                          setItems(data);
-                          setCoupleCode(clean);
-                          localStorage.setItem("happywife_couple_code", clean);
-                          const url = new URL(window.location.href);
-                          url.searchParams.set("code", clean);
-                          url.searchParams.delete("default");
-                          window.history.replaceState({}, "", url.toString());
-                          showToast(`Connected to couple list: ${clean}`);
-                        } catch {
-                          showToast("Failed to connect to couple list. Please check your connection.");
-                        } finally {
+                      try {
+                        const testRes = await fetch(`/api/items?role=wife&code=${encodeURIComponent(clean)}`);
+                        if (!testRes.ok) {
+                          showToast("Invalid couple code or server error.");
                           setIsLoading(false);
+                          return;
                         }
-                      } else {
-                        setItems([]);
-                        setCoupleCode("");
-                        localStorage.removeItem("happywife_couple_code");
+                        const data = await testRes.json();
+                        setItems(data);
+                        setCoupleCode(clean);
+                        localStorage.setItem("happywife_couple_code", clean);
                         const url = new URL(window.location.href);
-                        url.searchParams.delete("code");
+                        url.searchParams.set("code", clean);
                         window.history.replaceState({}, "", url.toString());
-                        fetchWifeItems("");
-                        showToast("Reset to default shared list");
+                        showToast(`Connected to couple list: ${clean}`);
+                      } catch {
+                        showToast("Failed to connect to couple list. Please check your connection.");
+                      } finally {
+                        setIsLoading(false);
                       }
                     }}
                     className="px-3 py-2 rounded-xl bg-[#1C1917] text-white text-xs font-sans font-medium hover:bg-[#2E2A27] transition-all"
@@ -1415,7 +1407,7 @@ export default function WifeMainWishlistPage() {
                   </button>
                 </div>
                 <p className="text-[11px] font-sans text-[#78716C] mt-1">
-                  Couples with the same code share the same wishlist. Leave empty for the general list.
+                  Couples with the same code share the same wishlist.
                 </p>
               </div>
 
@@ -1640,17 +1632,6 @@ export default function WifeMainWishlistPage() {
                     </button>
                   </div>
                 )}
-
-                {/* Primary Account Access */}
-                <div className="pt-3 border-t border-[#EAE6DF] text-center">
-                  <button
-                    type="button"
-                    onClick={handleSelectPrimaryOwner}
-                    className="text-[11px] font-sans text-[#78716C] hover:text-[#1C1917] underline transition-colors"
-                  >
-                    👑 Primary Account (Mark &amp; Wife) — Tap to continue
-                  </button>
-                </div>
               </div>
             )}
           </div>
