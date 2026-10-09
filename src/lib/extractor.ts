@@ -418,6 +418,7 @@ export function parseSocialPost(
   imageUrl: string;
   additionalImages: string[];
   variantNotes?: string;
+  availableSizes?: string[];
   captionText: string;
 } {
   let brand = "";
@@ -450,48 +451,139 @@ export function parseSocialPost(
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
 
+  const isPhilippineContext =
+    /(\bph\b|philippines|manila|metro\s*manila|nationwide|gcash|bdo|bpi|lalamove|solelocale|kickstreet)/i.test(
+      `${brand} ${targetUrl} ${caption}`
+    );
+
   const promoRegex =
     /^(?:price\s*drop|price\s*update|markdown|clearance|restock(?:ed)?|back\s*in\s*stock|pre-?order|new\s*arrival(?:s)?|just\s*in|just\s*landed|latest\s*drop|new\s*color(?:way)?(?:s)?|new\s*colour(?:way)?(?:s)?|fresh\s*color(?:way)?|on\s*hand|ready\s*to\s*ship|sale|for\s*sale|wts|fs|available(?:\s*now)?|up\s*for\s*grabs|hot\s*item|authentic|100%\s*authentic|original|flash\s*sale|payday\s*sale|limited(?:\s*stock)?|steal(?:\s*price|\s*deal)?|instock|in\s*stock)[\s!🚨‼️✨🔥⚡️🎉🖤📢💥👟📦]*$/i;
 
   const ctaRegex =
     /^(?:message\s*us|dm\s*us|pm\s*us|comment|how\s*to\s*order|order\s*via|shipping|eta|prices?\s*may\s*change|sizes?\s*(?:are|is)\s*subject|no\s*return|viber|whatsapp|we\s*ship|nationwide|metro\s*manila|terms|inquire|inquiries|all\s*sales\s*final)[\s\S]*/i;
 
-  const pricePattern =
-    /(?:price|srp|starts?\s+at|selling\s+for|now)?\s*[:\s]*([₱$€£¥]|(?:php|usd|eur|gbp|aud|cad|sgd|hkd|jpy))\s*([\d,.]+(?:\.\d{1,2}|,\d{1,2})?)/i;
-
   let productTitle = "";
   let price: number | null = null;
-  let currency = "USD";
-  let variantNotes = "";
+  let currency = isPhilippineContext ? "PHP" : "USD";
+  let detectedSizes = "";
+  let conditionNote = "";
+  let parsedSizes: string[] = [];
 
   for (const line of lines) {
     // 1. Detect price
-    const pMatch = line.match(pricePattern);
-    if (pMatch && price === null) {
-      const parsed = parsePriceString(`${pMatch[1]} ${pMatch[2]}`);
-      if (parsed.price !== null) {
-        price = parsed.price;
-        currency = parsed.currency;
+    if (price === null) {
+      // A. Standard currency symbol + number: e.g. ₱10,990 or $120
+      const standardMatch = line.match(
+        /(?:price|srp|starts?\s+at|selling\s+for|now)?\s*[:\s-]*([₱$€£¥]|(?:php|usd|eur|gbp|aud|cad|sgd|hkd|jpy))\s*([\d,]+(?:\.\d{1,2})?)/i
+      );
+      if (standardMatch) {
+        const parsed = parsePriceString(`${standardMatch[1]} ${standardMatch[2]}`);
+        if (parsed.price !== null) {
+          price = parsed.price;
+          currency = parsed.currency;
+        }
+      }
+
+      // B. Price tag emoji: e.g. 🏷️ 10,990 or 🏷 10,990 or &#x1f3f7;&#xfe0f; 10,990
+      if (price === null) {
+        const emojiMatch = line.match(
+          /(?:🏷️?|&#x1f3f7;(?:&#xfe0f;)?|\uD83C\uDFF7(?:\uFE0F)?)\s*[:\s-]*([₱$€£¥]|(?:php|usd|eur|gbp|aud|cad|sgd|hkd|jpy))?\s*([\d,]+(?:\.\d{1,2})?)/iu
+        );
+        if (emojiMatch) {
+          const rawCurr = emojiMatch[1];
+          const rawNum = emojiMatch[2]?.replace(/,/g, "");
+          const num = parseFloat(rawNum);
+          if (Number.isFinite(num) && num > 0) {
+            price = num;
+            if (rawCurr) {
+              const parsed = parsePriceString(`${rawCurr} ${rawNum}`);
+              currency = parsed.currency;
+            } else {
+              currency = isPhilippineContext ? "PHP" : "USD";
+            }
+          }
+        }
+      }
+
+      // C. Explicit "Price: 10,990" or "SRP 10,990"
+      if (price === null) {
+        const wordMatch = line.match(
+          /\b(?:price|srp|steals?|selling\s+for|now)\s*[:\s-]+\s*([₱$€£¥]|(?:php|usd|eur|gbp|aud|cad|sgd|hkd|jpy))?\s*([\d,]+(?:\.\d{1,2})?)/i
+        );
+        if (wordMatch) {
+          const rawCurr = wordMatch[1];
+          const rawNum = wordMatch[2]?.replace(/,/g, "");
+          const num = parseFloat(rawNum);
+          if (Number.isFinite(num) && num > 0) {
+            price = num;
+            if (rawCurr) {
+              const parsed = parsePriceString(`${rawCurr} ${rawNum}`);
+              currency = parsed.currency;
+            } else {
+              currency = isPhilippineContext ? "PHP" : "USD";
+            }
+          }
+        }
+      }
+
+      // D. Number with PHP / pesos suffix: e.g. "10,990 PHP" or "10,990 pesos"
+      if (price === null) {
+        const suffixMatch = line.match(
+          /\b([\d,]+(?:\.\d{1,2})?)\s*(?:php|pesos?|usd|eur|gbp|sgd)\b/i
+        );
+        if (suffixMatch) {
+          const rawNum = suffixMatch[1]?.replace(/,/g, "");
+          const num = parseFloat(rawNum);
+          if (Number.isFinite(num) && num > 0) {
+            price = num;
+            const matchCurr = line.match(/\b(php|pesos?|usd|eur|gbp|sgd)\b/i)?.[1]?.toLowerCase();
+            currency =
+              matchCurr === "php" || matchCurr?.startsWith("peso")
+                ? "PHP"
+                : (matchCurr?.toUpperCase() || "USD");
+          }
+        }
       }
     }
 
     // 2. Detect size / variant / color
-    if (
-      /\b(?:women’s|womens|men’s|mens|sizes?|us\s*\d|uk\s*\d|eu\s*\d|color|colour|condition|bnib|bnds|brand\s*new)\b/i.test(
+    const isDedicatedSizeLine =
+      /\b(?:us\s*(?:women|womens|men|mens|wmns|grade\s*school|gs)?|uk|eu)\s*(?:\d(?:\.5)?(?:\s*[\/,]\s*\d(?:\.5)?)+)\b|\b(?:sizes?|size)\s*[:\s-]\s*[\d\w\s\.\/,]+/i.test(
         line
-      ) &&
-      !variantNotes &&
-      !ctaRegex.test(line)
-    ) {
-      variantNotes = line;
+      );
+
+    if (isDedicatedSizeLine && !detectedSizes && !ctaRegex.test(line)) {
+      detectedSizes = line.trim();
+      const numMatch = line.match(/\b(?:\d(?:\.5)?(?:\s*[\/,]\s*\d(?:\.5)?)+)\b/);
+      if (numMatch) {
+        parsedSizes = numMatch[0]
+          .split(/[\/,]/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+    }
+
+    const isConditionLine =
+      /\b(?:condition|bnib|bnds|brand\s*new|on\s*hand|authentic|flawless|deadstock)\b/i.test(
+        line
+      );
+
+    if (isConditionLine && !conditionNote && !isDedicatedSizeLine && !ctaRegex.test(line)) {
+      conditionNote = line.trim();
     }
 
     // 3. Detect product title
+    const isPriceLine =
+      /(?:🏷️?|&#x1f3f7;|price|srp|[\d,]{3,})/i.test(line) &&
+      /([\d,]+(?:\.\d{1,2})?)/.test(line);
+
     if (
       !productTitle &&
       !promoRegex.test(line) &&
       !ctaRegex.test(line) &&
-      !pMatch &&
+      !isDedicatedSizeLine &&
+      !isConditionLine &&
+      !isPriceLine &&
       line.length > 2
     ) {
       let cleanedLine = line.trim();
@@ -506,6 +598,12 @@ export function parseSocialPost(
     }
   }
 
+  const variantNotes = detectedSizes
+    ? conditionNote
+      ? `${detectedSizes} • ${conditionNote}`
+      : detectedSizes
+    : conditionNote || undefined;
+
   return {
     title: productTitle || (brand ? `${brand} Item` : "Instagram Boutique Item"),
     brandVendor: brand || "Instagram Boutique",
@@ -513,7 +611,8 @@ export function parseSocialPost(
     currency,
     imageUrl: ogImage || "",
     additionalImages: ogImage ? [ogImage] : [],
-    variantNotes: variantNotes || undefined,
+    variantNotes,
+    availableSizes: parsedSizes.length > 0 ? parsedSizes : undefined,
     captionText: caption,
   };
 }
@@ -618,6 +717,7 @@ export async function extractProductMetadata(
       result.imageUrl = socialExtracted.imageUrl;
       result.additionalImages = socialExtracted.additionalImages;
       result.variantNotes = socialExtracted.variantNotes;
+      result.availableSizes = socialExtracted.availableSizes;
       captionText = socialExtracted.captionText;
     } else {
       // 3. Standard E-Commerce Parser (Zara, Amazon, Sephora, Mejuri, Polène, etc.)

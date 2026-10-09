@@ -68,6 +68,7 @@ export default function WifeMainWishlistPage() {
   const [isStarred, setIsStarred] = useState(false);
   const [occasion] = useState("Birthday");
   const [variantNotes, setVariantNotes] = useState("");
+  const [availableSizes, setAvailableSizes] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
 
   const showToast = (msg: string) => {
@@ -178,6 +179,11 @@ export default function WifeMainWishlistPage() {
       if (typeof data.currency === "string") setCurrency(getCurrencySymbol(data.currency) || "$");
       if (typeof data.imageUrl === "string") setImageUrl(data.imageUrl);
       if (typeof data.variantNotes === "string") setVariantNotes(data.variantNotes);
+      if (Array.isArray(data.availableSizes) && data.availableSizes.length > 0) {
+        setAvailableSizes(data.availableSizes);
+      } else {
+        setAvailableSizes([]);
+      }
 
       const safeTitle = typeof data.title === "string" ? data.title : "";
       const validTypes = ["shoes", "bags", "makeup", "jewelry", "clothing", "fragrance", "other"];
@@ -238,6 +244,7 @@ export default function WifeMainWishlistPage() {
     setCurrency("$");
     setImageUrl("");
     setVariantNotes("");
+    setAvailableSizes([]);
     setIsStarred(false);
     setProductType("other");
     setErrorMsg("");
@@ -963,6 +970,32 @@ export default function WifeMainWishlistPage() {
                   placeholder="e.g. Size 7, Black, Small"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs sm:text-sm text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
                 />
+
+                {/* Available sizes from post */}
+                {availableSizes.length > 0 && (
+                  <div className="mt-2.5 p-2.5 rounded-xl bg-[#FDF2F4] border border-[#F5D0D6]">
+                    <div className="flex items-center gap-1.5 text-xs font-sans font-medium text-[#9F2F44] mb-2">
+                      <Sparkle size={13} weight="fill" />
+                      <span>Sizes in this post (tap your size):</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableSizes.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setVariantNotes(`US Women ${sz}`)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold tracking-wide transition-all ${
+                            variantNotes === `US Women ${sz}` || variantNotes === `Size ${sz}`
+                              ? "bg-[#9F2F44] text-white shadow-xs"
+                              : "bg-white text-[#9F2F44] border border-[#F5D0D6] hover:bg-[#FBE4E8]"
+                          }`}
+                        >
+                          Size {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Common sizes quick-tap */}
                 <div className="flex flex-wrap gap-1.5 mt-2">

@@ -64,6 +64,7 @@ export interface ExtractedProduct {
   description?: string;
   availability?: string;
   variantNotes?: string;
+  availableSizes?: string[];
 }
 
 export type FeedViewMode = "cards" | "list";

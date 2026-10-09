@@ -73,6 +73,7 @@ export default function HusbandTrackerPage() {
   const [imageUrl, setImageUrl] = useState("");
   const [productType, setProductType] = useState<ProductType>("other");
   const [variantNotes, setVariantNotes] = useState("");
+  const [availableSizes, setAvailableSizes] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
 
   const showToast = (msg: string) => {
@@ -446,6 +447,7 @@ export default function HusbandTrackerPage() {
     setCurrency("$");
     setImageUrl("");
     setVariantNotes("");
+    setAvailableSizes([]);
     setProductType("other");
     setErrorMsg("");
   }, []);
@@ -486,6 +488,11 @@ export default function HusbandTrackerPage() {
         if (typeof data.currency === "string") setCurrency(getCurrencySymbol(data.currency) || "$");
         if (typeof data.imageUrl === "string") setImageUrl(data.imageUrl);
         if (typeof data.variantNotes === "string") setVariantNotes(data.variantNotes);
+        if (Array.isArray(data.availableSizes) && data.availableSizes.length > 0) {
+          setAvailableSizes(data.availableSizes);
+        } else {
+          setAvailableSizes([]);
+        }
 
         const safeTitle = typeof data.title === "string" ? data.title : "";
         const validTypes = ["shoes", "bags", "makeup", "jewelry", "clothing", "fragrance", "other"];
@@ -1449,6 +1456,32 @@ export default function HusbandTrackerPage() {
                   placeholder="e.g. Ordered in Black, for anniversary surprise"
                   className="w-full px-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
                 />
+
+                {/* Available sizes from post */}
+                {availableSizes.length > 0 && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-[#FDF2F4] border border-[#F5D0D6]">
+                    <div className="flex items-center gap-1.5 text-xs font-sans font-medium text-[#9F2F44] mb-2">
+                      <Sparkle size={13} weight="fill" />
+                      <span>Sizes available from post (tap to set):</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableSizes.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setVariantNotes(`US Women ${sz}`)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold tracking-wide transition-all ${
+                            variantNotes === `US Women ${sz}` || variantNotes === `Size ${sz}`
+                              ? "bg-[#9F2F44] text-white shadow-xs"
+                              : "bg-white text-[#9F2F44] border border-[#F5D0D6] hover:bg-[#FBE4E8]"
+                          }`}
+                        >
+                          Size {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
