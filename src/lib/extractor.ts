@@ -25,6 +25,7 @@ export function normalizeUrl(inputUrl: string): string {
       "tag",
       "igsh",
       "img_index",
+      "dlrf",
     ];
     trackingParams.forEach((param) => parsed.searchParams.delete(param));
     return parsed.toString();

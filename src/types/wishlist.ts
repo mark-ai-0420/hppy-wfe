@@ -85,7 +85,7 @@ export type FilterCategory =
 export function inferProductType(title: string, url: string = ""): ProductType {
   const text = `${title} ${url}`.toLowerCase();
 
-  if (/\b(shoe|shoes|boot|boots|sandal|sandals|heel|heels|sneaker|sneakers|loafer|loafers|mule|mules|pump|pumps|clog|flats|runner|runners|slides?|salomon|xt-?6|dunk|jordan|samba|gazelle|asics|yeezy|crocs|birkenstock|solelocale|sole)\b/i.test(text)) {
+  if (/\b(shoe|shoes|boot|boots|sandal|sandals|heel|heels|sneaker|sneakers|loafer|loafers|mule|mules|pump|pumps|clog|flats|runner|runners|slides?|salomon|xt-?6|cloudtilt|cloudmonster|on-?running|kickstreet|dunk|jordan|samba|gazelle|asics|yeezy|crocs|birkenstock|solelocale|sole)\b/i.test(text)) {
     return "shoes";
   }
   if (/\b(bag|bags|tote|totes|clutch|clutches|purse|purses|crossbody|backpack|satchel|shoulder bag|wallet|polene|chanel|louis vuitton|goyard|hermes|birkin|kelly|dior|gucci|prada)\b/i.test(text)) {

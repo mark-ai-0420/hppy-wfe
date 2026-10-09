@@ -243,21 +243,37 @@ export default function WifeMainWishlistPage() {
     setErrorMsg("");
   }, []);
 
+  const extractUrlFromText = (text: string): string | null => {
+    if (!text) return null;
+    const match = text.match(/https?:\/\/[^\s]+/i);
+    return match ? match[0] : null;
+  };
+
   const handleQuickSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setIsAddOpen(true);
-    if (linkInput.trim()) {
-      handleExtract(linkInput.trim());
+    const url = extractUrlFromText(linkInput) || linkInput.trim();
+    if (url) {
+      setLinkInput(url);
+      setIsAddOpen(true);
+      handleExtract(url);
+    } else {
+      setIsAddOpen(true);
     }
   };
 
   const handlePasteClipboard = async () => {
     try {
       const clipText = await navigator.clipboard.readText();
-      if (clipText && (clipText.startsWith("http://") || clipText.startsWith("https://"))) {
-        setLinkInput(clipText);
+      const extracted = extractUrlFromText(clipText);
+      if (extracted) {
+        setLinkInput(extracted);
         setIsAddOpen(true);
-        handleExtract(clipText);
+        handleExtract(extracted);
+      } else if (clipText && clipText.trim()) {
+        const clean = clipText.trim();
+        setLinkInput(clean);
+        setIsAddOpen(true);
+        handleExtract(clean);
       } else {
         showToast("Please copy a product link first!");
       }
@@ -526,10 +542,21 @@ export default function WifeMainWishlistPage() {
                 <LinkIcon size={16} />
               </div>
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 value={linkInput}
                 onChange={(e) => setLinkInput(e.target.value)}
-                placeholder="https://..."
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData("text");
+                  const url = extractUrlFromText(pasted);
+                  if (url) {
+                    e.preventDefault();
+                    setLinkInput(url);
+                    setIsAddOpen(true);
+                    handleExtract(url);
+                  }
+                }}
+                placeholder="Paste link from Instagram, Zara, Sephora..."
                 className="w-full pl-10 pr-4 py-2.5 sm:py-3 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs sm:text-sm text-[#1C1917] placeholder-[#A8A29E] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
               />
             </div>
@@ -805,6 +832,58 @@ export default function WifeMainWishlistPage() {
                 )
               )}
 
+              {/* Product Link (Optional) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-sans font-medium text-[#1C1917]">
+                    Product Link
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handlePasteClipboard}
+                    className="inline-flex items-center gap-1 text-[11px] font-sans text-[#78716C] hover:text-[#1C1917]"
+                  >
+                    <ClipboardText size={12} weight="bold" />
+                    <span>Paste Clipboard</span>
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-[#A8A29E]">
+                      <LinkIcon size={14} />
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="url"
+                      value={linkInput}
+                      onChange={(e) => setLinkInput(e.target.value)}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData("text");
+                        const url = extractUrlFromText(pasted);
+                        if (url) {
+                          e.preventDefault();
+                          setLinkInput(url);
+                          handleExtract(url);
+                        }
+                      }}
+                      placeholder="Paste link from Instagram, Zara, etc."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans text-[#1C1917] placeholder-[#A8A29E] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = extractUrlFromText(linkInput) || linkInput.trim();
+                      if (url) handleExtract(url);
+                    }}
+                    disabled={isExtracting || !linkInput.trim()}
+                    className="px-3 py-2 rounded-xl bg-[#FAF8F5] hover:bg-[#F2EFE9] border border-[#EAE6DF] text-xs font-sans font-medium text-[#1C1917] disabled:opacity-40 transition-all shrink-0"
+                  >
+                    Auto-Fill
+                  </button>
+                </div>
+              </div>
+
               {/* Product Name */}
               <div>
                 <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
@@ -1069,19 +1148,29 @@ export default function WifeMainWishlistPage() {
                 <div className="text-left space-y-3 bg-[#FAF8F5] border border-[#EAE6DF] p-4 rounded-xl text-xs text-[#78716C]">
                   <div>
                     <div className="font-medium text-[#1C1917] mb-1">
-                      Android (Native Web Share Target)
+                      iPhone (iOS 1-Tap Workflow)
                     </div>
-                    <p className="text-[#78716C] leading-relaxed">
-                      Once HappyWife is installed, tap <strong>Share &rarr; HappyWife</strong> in Instagram or Chrome. The app automatically pulls the photo, price, and item title!
+                    <p className="text-[#78716C] leading-relaxed mb-2">
+                      <strong>Why HappyWife isn&apos;t in &quot;Share to apps&quot;:</strong> Apple restricts the iOS Share Sheet exclusively to App Store apps — home-screen web apps (PWAs) cannot appear there.
                     </p>
+                    <div className="bg-white p-2.5 rounded-lg border border-[#EAE6DF] space-y-1.5 text-[11px] text-[#1C1917]">
+                      <div className="flex items-center gap-2">
+                        <span className="w-4 h-4 rounded-full bg-[#1C1917] text-white flex items-center justify-center text-[10px] font-bold shrink-0">1</span>
+                        <span>In Instagram / Safari, tap <strong>Share &rarr; Copy Link</strong></span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-4 h-4 rounded-full bg-[#1C1917] text-white flex items-center justify-center text-[10px] font-bold shrink-0">2</span>
+                        <span>Open <strong>HappyWife</strong> & tap <strong>Paste from Clipboard</strong></span>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-[#EAE6DF]">
                     <div className="font-medium text-[#1C1917] mb-1">
-                      iPhone (iOS Share Sheet / Copy)
+                      Android (Native Web Share Target)
                     </div>
                     <p className="text-[#78716C] leading-relaxed">
-                      In Instagram or Safari, tap <strong>Share &rarr; Copy Link</strong>. When you open HappyWife, it auto-detects your link with 1 tap!
+                      On Android Chrome, once HappyWife is installed, tap <strong>Share &rarr; HappyWife</strong> directly in Instagram or Chrome!
                     </p>
                   </div>
 
@@ -1090,16 +1179,16 @@ export default function WifeMainWishlistPage() {
                       type="button"
                       onClick={() => {
                         setShowPwaTip(false);
-                        const sampleUrl = "https://www.instagram.com/solelocaleph/p/Ddqg0voozVA/";
+                        const sampleUrl = "https://www.instagram.com/p/DeQv3K9z5Oa/?dlrf=M281a3h4bjJldWxt";
                         setLinkInput(sampleUrl);
                         setIsAddOpen(true);
-                        showToast("Simulating incoming share from Instagram...");
+                        showToast("Extracting Instagram product details...");
                         handleExtract(sampleUrl);
                       }}
                       className="w-full py-2.5 px-3 rounded-xl bg-[#FDF2F4] hover:bg-[#F5D0D6] border border-[#F5D0D6] text-[#9F2F44] font-medium text-xs flex items-center justify-center gap-1.5 transition-all"
                     >
                       <Sparkle size={13} weight="fill" />
-                      <span>Test Instagram Share Simulation</span>
+                      <span>Test Instagram Link (Cloudtilt)</span>
                     </button>
                   </div>
                 </div>

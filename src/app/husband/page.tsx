@@ -527,13 +527,25 @@ export default function HusbandTrackerPage() {
     }
   }, [handleExtract]);
 
+  const extractUrlFromText = (text: string): string | null => {
+    if (!text) return null;
+    const match = text.match(/https?:\/\/[^\s]+/i);
+    return match ? match[0] : null;
+  };
+
   const handlePasteClipboard = async () => {
     try {
       const clipText = await navigator.clipboard.readText();
-      if (clipText && (clipText.startsWith("http://") || clipText.startsWith("https://"))) {
-        setLinkInput(clipText);
+      const extracted = extractUrlFromText(clipText);
+      if (extracted) {
+        setLinkInput(extracted);
         setIsAddOpen(true);
-        handleExtract(clipText);
+        handleExtract(extracted);
+      } else if (clipText && clipText.trim()) {
+        const clean = clipText.trim();
+        setLinkInput(clean);
+        setIsAddOpen(true);
+        handleExtract(clean);
       } else {
         showToast("Please copy a product link first!");
       }
@@ -1266,10 +1278,20 @@ export default function HusbandTrackerPage() {
                       <LinkIcon size={14} />
                     </div>
                     <input
-                      type="url"
+                      type="text"
+                      inputMode="url"
                       value={linkInput}
                       onChange={(e) => setLinkInput(e.target.value)}
-                      placeholder="https://..."
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData("text");
+                        const url = extractUrlFromText(pasted);
+                        if (url) {
+                          e.preventDefault();
+                          setLinkInput(url);
+                          handleExtract(url);
+                        }
+                      }}
+                      placeholder="Paste link from Instagram, Zara, etc."
                       className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-sans text-[#1C1917] placeholder-[#A8A29E] focus:outline-none focus:border-[#1C1917] focus:bg-white transition-all"
                     />
                   </div>
