@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import Link from "next/link";
 import { ItemImage } from "@/components/common/ItemImage";
 import {
   WishlistItem,
@@ -24,7 +23,6 @@ import {
   CheckCircle,
   Sparkle,
   TrendDown,
-  ArrowLeft,
   Sneaker,
   Handbag,
   Diamond,
@@ -54,6 +52,13 @@ export default function HusbandTrackerPage() {
     coupleCodeRef.current = coupleCode;
   }, [coupleCode]);
   const [isInitialized, setIsInitialized] = useState(false);
+
+  // Security PIN Lock States (Defense against spouse peeking)
+  const [isLocked, setIsLocked] = useState(true);
+  const [pinInput, setPinInput] = useState("");
+  const [savedPin, setSavedPin] = useState<string | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [isSettingPin, setIsSettingPin] = useState(false);
 
   // Add Surprise Gift Form States
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -94,8 +99,85 @@ export default function HusbandTrackerPage() {
         localStorage.setItem("happywife_couple_code", active);
       }
     }
+
+    // Check device PIN lock status
+    const storedUnlocked = localStorage.getItem("happywife_hq_unlocked");
+    const storedPin = localStorage.getItem("happywife_hq_pin");
+    setSavedPin(storedPin);
+
+    if (storedPin) {
+      if (storedUnlocked === "true") {
+        setIsLocked(false);
+      } else {
+        setIsLocked(true);
+      }
+    } else {
+      // First visit on this device: prompt husband to set his private 4-digit PIN
+      setIsSettingPin(true);
+      setIsLocked(true);
+    }
+
     setIsInitialized(true);
   }, []);
+
+  const handlePinDigit = useCallback((digit: string) => {
+    setPinInput((prev) => {
+      if (prev.length >= 4) return prev;
+      const nextPin = prev + digit;
+      setPinError(null);
+
+      if (nextPin.length === 4) {
+        if (isSettingPin) {
+          localStorage.setItem("happywife_hq_pin", nextPin);
+          localStorage.setItem("happywife_hq_unlocked", "true");
+          setSavedPin(nextPin);
+          setIsSettingPin(false);
+          setIsLocked(false);
+          showToast("HQ Passcode set! Your phone is unlocked.");
+          return "";
+        } else if (savedPin && nextPin === savedPin) {
+          localStorage.setItem("happywife_hq_unlocked", "true");
+          setIsLocked(false);
+          showToast("Welcome back to HQ!");
+          return "";
+        } else {
+          setPinError("Incorrect PIN. Please try again.");
+          setTimeout(() => {
+            setPinInput("");
+          }, 500);
+          return nextPin;
+        }
+      }
+      return nextPin;
+    });
+  }, [isSettingPin, savedPin]);
+
+  const handlePinBackspace = useCallback(() => {
+    setPinInput((prev) => prev.slice(0, -1));
+    setPinError(null);
+  }, []);
+
+  useEffect(() => {
+    if (!isLocked) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        handlePinDigit(e.key);
+      } else if (e.key === "Backspace") {
+        handlePinBackspace();
+      } else if (e.key === "Escape") {
+        setPinInput("");
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isLocked, handlePinDigit, handlePinBackspace]);
+
+  const handleLockHq = () => {
+    localStorage.removeItem("happywife_hq_unlocked");
+    setIsLocked(true);
+    setPinInput("");
+    showToast("HQ locked. Passcode required to re-enter.");
+  };
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const fetchSeqRef = React.useRef(0);
@@ -132,11 +214,11 @@ export default function HusbandTrackerPage() {
   }, [coupleCode]);
 
   useEffect(() => {
-    if (!isInitialized) return;
+    if (!isInitialized || isLocked) return;
     fetchItems();
     const interval = setInterval(fetchItems, 6000);
     return () => clearInterval(interval);
-  }, [isInitialized, fetchItems]);
+  }, [isInitialized, isLocked, fetchItems]);
 
   const handleShareWithWife = async () => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -586,19 +668,122 @@ export default function HusbandTrackerPage() {
     }
   };
 
+  if (isLocked) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center min-h-[100dvh] bg-[#090D16] text-white px-4 py-8 select-none">
+        <div className="max-w-xs w-full flex flex-col items-center text-center">
+          <div className="w-16 h-16 rounded-2xl bg-[#0F172A] border border-[#334155] flex items-center justify-center mb-5 text-[#FDE68A] shadow-xl">
+            <LockKey size={32} weight="fill" />
+          </div>
+
+          <div className="flex items-center gap-2 mb-1.5">
+            <h1 className="font-serif text-2xl font-normal tracking-tight text-white italic">
+              HappyWife
+            </h1>
+            <span className="text-[10px] font-sans font-semibold tracking-wider px-2 py-0.5 rounded-full bg-[#1E293B] text-[#FDE68A] border border-[#334155]">
+              HQ
+            </span>
+          </div>
+
+          <p className="text-xs font-sans text-[#94A3B8] mb-6">
+            {isSettingPin
+              ? "Create a 4-digit PIN for husband access:"
+              : "Private husband dashboard. Enter 4-digit PIN:"}
+          </p>
+
+          {/* 4-digit PIN indicators */}
+          <div className="flex items-center justify-center gap-4 mb-6">
+            {[0, 1, 2, 3].map((idx) => {
+              const isFilled = pinInput.length > idx;
+              return (
+                <div
+                  key={idx}
+                  className={`w-4 h-4 rounded-full transition-all duration-200 ${
+                    pinError
+                      ? "bg-red-500 border-red-400"
+                      : isFilled
+                      ? "bg-[#FDE68A] scale-110 shadow-[0_0_10px_rgba(253,230,138,0.5)]"
+                      : "border-2 border-[#334155] bg-transparent"
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          {pinError && (
+            <p className="text-xs text-rose-400 font-sans mb-4 animate-in fade-in">
+              {pinError}
+            </p>
+          )}
+
+          {/* Keypad */}
+          <div className="grid grid-cols-3 gap-3 w-full max-w-[260px] mx-auto">
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
+              <button
+                key={num}
+                type="button"
+                onClick={() => handlePinDigit(num)}
+                className="h-14 rounded-2xl bg-[#0F172A] border border-[#1E293B] hover:border-[#475569] active:bg-[#1E293B] text-lg font-medium text-white transition-all flex items-center justify-center active:scale-95 shadow-sm"
+              >
+                {num}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setPinInput("");
+                setPinError(null);
+              }}
+              className="h-14 rounded-2xl text-xs font-sans text-[#64748B] hover:text-white transition-all flex items-center justify-center active:scale-95"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePinDigit("0")}
+              className="h-14 rounded-2xl bg-[#0F172A] border border-[#1E293B] hover:border-[#475569] active:bg-[#1E293B] text-lg font-medium text-white transition-all flex items-center justify-center active:scale-95 shadow-sm"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              onClick={handlePinBackspace}
+              className="h-14 rounded-2xl text-base font-sans text-[#94A3B8] hover:text-white transition-all flex items-center justify-center active:scale-95"
+              title="Delete"
+            >
+              ⌫
+            </button>
+          </div>
+
+          {/* Reset PIN option */}
+          {!isSettingPin && savedPin && (
+            <button
+              onClick={() => {
+                if (confirm("Reset PIN passcode on this device?")) {
+                  localStorage.removeItem("happywife_hq_pin");
+                  localStorage.removeItem("happywife_hq_unlocked");
+                  setSavedPin(null);
+                  setIsSettingPin(true);
+                  setPinInput("");
+                  setPinError(null);
+                }
+              }}
+              className="mt-8 text-[11px] text-[#64748B] hover:text-[#94A3B8] underline transition-colors"
+            >
+              Reset PIN
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col min-h-[100dvh] bg-[#FAF8F5] text-[#1C1917] antialiased pb-20">
       {/* Responsive Header - Minimalist Editorial */}
       <header className="sticky top-0 z-30 w-full backdrop-blur-xl bg-[#FAF8F5]/90 border-b border-[#EAE6DF] pt-safe">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <Link
-              href={coupleCode ? `/?code=${encodeURIComponent(coupleCode)}` : "/"}
-              className="p-1.5 sm:p-2 rounded-full hover:bg-white text-[#78716C] hover:text-[#1C1917] border border-transparent hover:border-[#EAE6DF] transition-all shrink-0"
-              title="Return to Her Wishlist"
-            >
-              <ArrowLeft size={16} weight="bold" />
-            </Link>
             <div className="w-8 h-8 rounded-full bg-white text-[#1C1917] border border-[#EAE6DF] flex items-center justify-center shrink-0">
               <Gift size={16} weight="fill" />
             </div>
@@ -664,6 +849,15 @@ export default function HusbandTrackerPage() {
               title="Re-check store prices"
             >
               <ArrowsClockwise size={14} className={isRefreshing ? "animate-spin text-[#9F2F44]" : ""} />
+            </button>
+
+            <button
+              onClick={handleLockHq}
+              type="button"
+              className="p-2 rounded-full bg-white text-[#78716C] hover:text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-90 transition-transform shrink-0"
+              title="Lock HQ screen"
+            >
+              <LockKey size={14} weight="bold" />
             </button>
           </div>
         </div>
