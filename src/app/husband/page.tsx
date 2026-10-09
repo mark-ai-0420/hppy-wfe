@@ -774,24 +774,58 @@ export default function HusbandTrackerPage() {
             </button>
           </div>
 
-          {/* Reset PIN option */}
-          {!isSettingPin && savedPin && (
+          {/* Reset PIN option & Couple Code Switcher */}
+          <div className="mt-8 flex flex-col items-center gap-3">
             <button
+              type="button"
               onClick={() => {
-                if (confirm("Reset PIN passcode on this device?")) {
-                  localStorage.removeItem("happywife_hq_pin");
-                  localStorage.removeItem("happywife_hq_unlocked");
-                  setSavedPin(null);
-                  setIsSettingPin(true);
-                  setPinInput("");
-                  setPinError(null);
+                const code = prompt(
+                  "Enter the private Couple Code from your wife (or leave blank for Primary Account):",
+                  coupleCode || ""
+                );
+                if (code !== null) {
+                  const clean = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+                  if (clean === "default" || clean === "none" || clean === "null") {
+                    alert("That code is reserved.");
+                    return;
+                  }
+                  if (clean) {
+                    localStorage.setItem("happywife_couple_code", clean);
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("code", clean);
+                    window.location.href = url.toString();
+                  } else {
+                    localStorage.removeItem("happywife_couple_code");
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete("code");
+                    window.location.href = url.toString();
+                  }
                 }
               }}
-              className="mt-8 text-[11px] text-[#64748B] hover:text-[#94A3B8] underline transition-colors"
+              className="text-xs text-[#94A3B8] hover:text-[#FDE68A] underline transition-colors"
             >
-              Reset PIN
+              {coupleCode ? `Couple Space: ${coupleCode} (Tap to change)` : "Connect to Wife's Couple Code"}
             </button>
-          )}
+
+            {!isSettingPin && savedPin && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm("Reset PIN passcode on this device?")) {
+                    localStorage.removeItem("happywife_hq_pin");
+                    localStorage.removeItem("happywife_hq_unlocked");
+                    setSavedPin(null);
+                    setIsSettingPin(true);
+                    setPinInput("");
+                    setPinError(null);
+                  }
+                }}
+                className="text-[11px] text-[#64748B] hover:text-[#94A3B8] transition-colors"
+              >
+                Reset PIN
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );

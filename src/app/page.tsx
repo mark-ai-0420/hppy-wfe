@@ -53,6 +53,10 @@ export default function WifeMainWishlistPage() {
   const [draftCoupleCode, setDraftCoupleCode] = useState<string>("");
   const [husbandName, setHusbandName] = useState<string>("");
   const [copiedLink, setCopiedLink] = useState(false);
+  const [showOnboardingModal, setShowOnboardingModal] = useState(false);
+  const [onboardingTab, setOnboardingTab] = useState<"create" | "join">("create");
+  const [onboardingCodeInput, setOnboardingCodeInput] = useState("");
+  const [onboardingCreatedCode, setOnboardingCreatedCode] = useState<string | null>(null);
 
   // Form states
   const [linkInput, setLinkInput] = useState("");
@@ -116,21 +120,33 @@ export default function WifeMainWishlistPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const hasDefaultParam = params.get("default") === "true" || params.get("code") === "";
+    const hasDefaultParam = params.get("default") === "true";
     const urlCode = params.get("code");
     const storedCode = localStorage.getItem("happywife_couple_code");
     const storedHusband = localStorage.getItem("happywife_husband_name") || "";
+    const isSetupCompleted = localStorage.getItem("happywife_setup_completed") === "true";
 
     if (hasDefaultParam) {
       setCoupleCode("");
       localStorage.removeItem("happywife_couple_code");
+      localStorage.setItem("happywife_setup_completed", "true");
+    } else if (urlCode && urlCode.trim()) {
+      const active = urlCode.trim().toLowerCase();
+      setCoupleCode(active);
+      localStorage.setItem("happywife_couple_code", active);
+      localStorage.setItem("happywife_setup_completed", "true");
+    } else if (storedCode) {
+      const active = storedCode.trim().toLowerCase();
+      setCoupleCode(active);
+      localStorage.setItem("happywife_setup_completed", "true");
+    } else if (isSetupCompleted) {
+      // Primary owner or previously selected default
+      setCoupleCode("");
     } else {
-      const activeCode = (urlCode || storedCode || "").trim().toLowerCase();
-      if (activeCode) {
-        setCoupleCode(activeCode);
-        localStorage.setItem("happywife_couple_code", activeCode);
-      }
+      // First-time visitor without a couple code
+      setShowOnboardingModal(true);
     }
+
     if (storedHusband) {
       setHusbandName(storedHusband);
     }
@@ -254,6 +270,65 @@ export default function WifeMainWishlistPage() {
     if (!text) return null;
     const match = text.match(/https?:\/\/[^\s]+/i);
     return match ? match[0] : null;
+  };
+
+  const generateRandomCoupleCode = () => {
+    const adjectives = ["happy", "sweet", "cozy", "golden", "starry", "sunny", "lovely", "lucky", "velvet", "blessed"];
+    const nouns = ["couple", "hearts", "duo", "spouses", "partners", "lovers", "family", "story", "forever", "together"];
+    const randAdj = adjectives[Math.floor(Math.random() * adjectives.length)];
+    const randNoun = nouns[Math.floor(Math.random() * nouns.length)];
+    const randNum = Math.floor(100 + Math.random() * 900);
+    return `${randAdj}-${randNoun}-${randNum}`;
+  };
+
+  const handleCompleteOnboardingCreate = (code: string) => {
+    const clean = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    if (!clean) {
+      showToast("Please enter a couple code.");
+      return;
+    }
+    if (clean === "default" || clean === "none" || clean === "null") {
+      showToast("That code is reserved. Please choose another.");
+      return;
+    }
+    if (clean.length > 50) {
+      showToast("Couple code cannot exceed 50 characters.");
+      return;
+    }
+    setCoupleCode(clean);
+    localStorage.setItem("happywife_couple_code", clean);
+    localStorage.setItem("happywife_setup_completed", "true");
+    setOnboardingCreatedCode(clean);
+    const url = new URL(window.location.href);
+    url.searchParams.set("code", clean);
+    url.searchParams.delete("default");
+    window.history.replaceState({}, "", url.toString());
+    showToast(`✨ Created private space: ${clean}`);
+  };
+
+  const handleCompleteOnboardingJoin = (code: string) => {
+    const clean = code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    if (!clean) {
+      showToast("Please enter your spouse's couple code.");
+      return;
+    }
+    setCoupleCode(clean);
+    localStorage.setItem("happywife_couple_code", clean);
+    localStorage.setItem("happywife_setup_completed", "true");
+    setShowOnboardingModal(false);
+    const url = new URL(window.location.href);
+    url.searchParams.set("code", clean);
+    url.searchParams.delete("default");
+    window.history.replaceState({}, "", url.toString());
+    showToast(`💖 Connected to couple space: ${clean}`);
+  };
+
+  const handleSelectPrimaryOwner = () => {
+    setCoupleCode("");
+    localStorage.removeItem("happywife_couple_code");
+    localStorage.setItem("happywife_setup_completed", "true");
+    setShowOnboardingModal(false);
+    showToast("Connected as Primary Account (Mark & Wife)");
   };
 
   const handleQuickSubmit = (e: React.FormEvent) => {
@@ -1415,6 +1490,169 @@ export default function WifeMainWishlistPage() {
                 Done
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Welcome Onboarding Modal for New Couples */}
+      {showOnboardingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
+          <div className="w-full max-w-md bg-white rounded-3xl border border-[#EAE6DF] shadow-2xl p-6 sm:p-7 space-y-5 animate-in zoom-in-95 duration-200">
+            {onboardingCreatedCode ? (
+              <div className="text-center space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-[#FEF8E7] text-[#8C6207] border border-[#F2DEAC] flex items-center justify-center mx-auto text-2xl shadow-sm">
+                  🎉
+                </div>
+                <div>
+                  <h3 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1917]">
+                    Your Private Space is Ready!
+                  </h3>
+                  <p className="text-xs text-[#78716C] mt-1.5 leading-relaxed">
+                    Your couple code is <strong className="text-[#1C1917] font-mono">{onboardingCreatedCode}</strong>. Send this link to your husband so he can open his private tracker:
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-mono text-[#1C1917] break-all select-all">
+                  {typeof window !== "undefined" ? `${window.location.origin}/husband?code=${onboardingCreatedCode}` : ""}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const shareUrl = `${window.location.origin}/husband?code=${onboardingCreatedCode}`;
+                    navigator.clipboard.writeText(shareUrl);
+                    showToast("📋 Husband invite link copied to clipboard!");
+                  }}
+                  className="w-full py-3 px-4 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs sm:text-sm font-medium tracking-wide active:scale-98 transition-all"
+                >
+                  Copy Husband Invite Link
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowOnboardingModal(false)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#FAF8F5] hover:bg-[#F2EFE9] border border-[#EAE6DF] text-[#78716C] text-xs font-medium transition-all"
+                >
+                  Start Adding Wishes
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-[#FDF2F4] text-[#9F2F44] border border-[#F5D0D6] flex items-center justify-center mx-auto mb-3 shadow-sm">
+                    <Heart size={24} weight="fill" />
+                  </div>
+                  <h3 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1917] italic">
+                    Welcome to HappyWife
+                  </h3>
+                  <p className="text-xs text-[#78716C] mt-1 leading-relaxed">
+                    A private, synchronized wishlist boutique for you & your spouse.
+                  </p>
+                </div>
+
+                {/* Tabs: Create vs Join */}
+                <div className="flex rounded-xl bg-[#FAF8F5] p-1 border border-[#EAE6DF]">
+                  <button
+                    type="button"
+                    onClick={() => setOnboardingTab("create")}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                      onboardingTab === "create"
+                        ? "bg-white text-[#1C1917] shadow-xs"
+                        : "text-[#78716C] hover:text-[#1C1917]"
+                    }`}
+                  >
+                    Create Couple Space
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOnboardingTab("join")}
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                      onboardingTab === "join"
+                        ? "bg-white text-[#1C1917] shadow-xs"
+                        : "text-[#78716C] hover:text-[#1C1917]"
+                    }`}
+                  >
+                    Join with Code
+                  </button>
+                </div>
+
+                {onboardingTab === "create" ? (
+                  <div className="space-y-3 pt-1">
+                    <div>
+                      <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
+                        Choose a private Couple Code / Nickname:
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={onboardingCodeInput}
+                          onChange={(e) =>
+                            setOnboardingCodeInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
+                          }
+                          placeholder="e.g. sarah-and-alex"
+                          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-mono text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setOnboardingCodeInput(generateRandomCoupleCode())}
+                          className="px-3 py-2.5 rounded-xl bg-[#FAF8F5] hover:bg-[#F2EFE9] border border-[#EAE6DF] text-xs font-sans text-[#78716C] hover:text-[#1C1917] shrink-0"
+                          title="Generate random code"
+                        >
+                          🎲 Auto
+                        </button>
+                      </div>
+                      <p className="text-[11px] font-sans text-[#78716C] mt-1.5 leading-relaxed">
+                        This creates a 100% private, isolated space. No other couple will see your wishes.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteOnboardingCreate(onboardingCodeInput)}
+                      className="w-full py-3 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs sm:text-sm font-medium tracking-wide active:scale-98 transition-all"
+                    >
+                      ✨ Create Our Private Space
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3 pt-1">
+                    <div>
+                      <label className="block text-xs font-sans font-medium text-[#1C1917] mb-1">
+                        Enter Couple Code from your spouse:
+                      </label>
+                      <input
+                        type="text"
+                        value={onboardingCodeInput}
+                        onChange={(e) =>
+                          setOnboardingCodeInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
+                        }
+                        placeholder="e.g. sarah-and-alex"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-mono text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteOnboardingJoin(onboardingCodeInput)}
+                      className="w-full py-3 rounded-xl bg-[#1C1917] hover:bg-[#2E2A27] text-white text-xs sm:text-sm font-medium tracking-wide active:scale-98 transition-all"
+                    >
+                      Join Space
+                    </button>
+                  </div>
+                )}
+
+                {/* Primary Account Access */}
+                <div className="pt-3 border-t border-[#EAE6DF] text-center">
+                  <button
+                    type="button"
+                    onClick={handleSelectPrimaryOwner}
+                    className="text-[11px] font-sans text-[#78716C] hover:text-[#1C1917] underline transition-colors"
+                  >
+                    👑 Primary Account (Mark &amp; Wife) — Tap to continue
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
