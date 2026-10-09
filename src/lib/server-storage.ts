@@ -1,9 +1,27 @@
 import fs from "fs/promises";
 import path from "path";
+import os from "os";
+import { Redis } from "@upstash/redis";
 import { WishlistItem, inferProductType } from "@/types/wishlist";
 import { INITIAL_WISHLIST_ITEMS } from "@/lib/storage";
 
-import os from "os";
+let redisClient: Redis | null = null;
+
+function getRedis(): Redis | null {
+  if (redisClient) return redisClient;
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  if (url && token && token !== "[SENSITIVE]") {
+    redisClient = new Redis({ url, token });
+    return redisClient;
+  }
+  return null;
+}
+
+function getRedisKey(code?: string | null): string {
+  const safe = sanitizeCode(code);
+  return safe ? `hppy:wishlist:${safe}` : "hppy:wishlist:default";
+}
 
 // In serverless environments like Vercel, process.cwd() is read-only.
 // Use os.tmpdir() when running on Vercel or AWS Lambda.
@@ -30,6 +48,11 @@ export function sanitizeCode(code?: string | null): string | null {
 function getDataFilePath(code?: string | null): string {
   const safe = sanitizeCode(code);
   return safe ? path.join(DATA_DIR, `wishlist_${safe}.json`) : path.join(DATA_DIR, "wishlist.json");
+}
+
+function getLockKey(code?: string | null): string {
+  const redis = getRedis();
+  return redis ? getRedisKey(code) : getDataFilePath(code);
 }
 
 async function ensureDataFile(code?: string | null): Promise<string> {
@@ -72,10 +95,19 @@ export async function readServerItems(
   role?: "wife" | "husband",
   code?: string | null
 ): Promise<WishlistItem[]> {
-  const filePath = await ensureDataFile(code);
   try {
-    const raw = await fs.readFile(filePath, "utf-8");
-    const items: WishlistItem[] = JSON.parse(raw);
+    const redis = getRedis();
+    let items: WishlistItem[];
+
+    if (redis) {
+      const key = getRedisKey(code);
+      const data = await redis.get<WishlistItem[]>(key);
+      items = Array.isArray(data) ? data : INITIAL_WISHLIST_ITEMS;
+    } else {
+      const filePath = await ensureDataFile(code);
+      const raw = await fs.readFile(filePath, "utf-8");
+      items = JSON.parse(raw);
+    }
 
     if (role === "wife") {
       // Wife View Filter:
@@ -97,6 +129,13 @@ export async function writeServerItems(
   items: WishlistItem[],
   code?: string | null
 ): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    const key = getRedisKey(code);
+    await redis.set(key, items);
+    return;
+  }
+
   const filePath = await ensureDataFile(code);
   const tempFile = `${filePath}.tmp.${Date.now()}`;
   await fs.writeFile(tempFile, JSON.stringify(items, null, 2), "utf-8");
@@ -127,9 +166,9 @@ export async function createServerItem(
   >,
   code?: string | null
 ): Promise<WishlistItem> {
-  const filePath = getDataFilePath(code);
+  const lockKey = getLockKey(code);
 
-  return withLock(filePath, async () => {
+  return withLock(lockKey, async () => {
     const current = await readServerItems("husband", code);
     const now = new Date().toISOString();
     const id = "item-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
@@ -164,9 +203,9 @@ export async function updateServerItem(
   updates: Partial<WishlistItem>,
   code?: string | null
 ): Promise<WishlistItem | null> {
-  const filePath = getDataFilePath(code);
+  const lockKey = getLockKey(code);
 
-  return withLock(filePath, async () => {
+  return withLock(lockKey, async () => {
     const current = await readServerItems("husband", code);
     const idx = current.findIndex((i) => i.id === id);
     if (idx === -1) return null;
@@ -213,9 +252,9 @@ export async function deleteServerItem(
   id: string,
   code?: string | null
 ): Promise<boolean> {
-  const filePath = getDataFilePath(code);
+  const lockKey = getLockKey(code);
 
-  return withLock(filePath, async () => {
+  return withLock(lockKey, async () => {
     const current = await readServerItems("husband", code);
     const filtered = current.filter((i) => i.id !== id);
     if (filtered.length === current.length) return false;
