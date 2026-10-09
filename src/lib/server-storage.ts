@@ -3,7 +3,13 @@ import path from "path";
 import { WishlistItem, inferProductType } from "@/types/wishlist";
 import { INITIAL_WISHLIST_ITEMS } from "@/lib/storage";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+import os from "os";
+
+// In serverless environments like Vercel, process.cwd() is read-only.
+// Use os.tmpdir() when running on Vercel or AWS Lambda.
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "hppy-wfe-data")
+  : path.join(process.cwd(), "data");
 
 export function sanitizeCode(code?: string | null): string | null {
   if (!code) return null;
@@ -30,10 +36,27 @@ async function ensureDataFile(code?: string | null): Promise<string> {
   const filePath = getDataFilePath(code);
   await fs.mkdir(DATA_DIR, { recursive: true });
   try {
+    let initialContent = JSON.stringify(INITIAL_WISHLIST_ITEMS, null, 2);
+
+    // If running in serverless and creating default file, seed from bundled data/wishlist.json if present
+    if (process.env.VERCEL) {
+      try {
+        const bundledPath = code
+          ? path.join(process.cwd(), "data", `wishlist_${sanitizeCode(code)}.json`)
+          : path.join(process.cwd(), "data", "wishlist.json");
+        const bundled = await fs.readFile(bundledPath, "utf-8");
+        if (bundled) {
+          initialContent = bundled;
+        }
+      } catch {
+        // Bundled file not found, fall back to initialContent
+      }
+    }
+
     // Exclusive write flag 'wx' only creates if the file does not already exist
     await fs.writeFile(
       filePath,
-      JSON.stringify(INITIAL_WISHLIST_ITEMS, null, 2),
+      initialContent,
       { encoding: "utf-8", flag: "wx" }
     );
   } catch (err: unknown) {
