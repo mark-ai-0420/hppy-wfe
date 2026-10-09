@@ -602,18 +602,16 @@ export default function HusbandTrackerPage() {
             <div className="w-8 h-8 rounded-full bg-white text-[#1C1917] border border-[#EAE6DF] flex items-center justify-center shrink-0">
               <Gift size={16} weight="fill" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <h1 className="font-serif text-base sm:text-lg font-normal tracking-tight text-[#1C1917] italic leading-tight">
-                  HappyWife
-                </h1>
-                <span className="text-[9px] sm:text-[10px] font-sans font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FAF8F5] border border-[#EAE6DF] text-[#78716C] whitespace-nowrap">
-                  Husband Tracker
-                </span>
-              </div>
-              <p className="text-[11px] font-sans text-[#78716C] truncate hidden sm:block">
-                Tracking all items she requested & live prices
-              </p>
+            <div className="min-w-0 flex items-center gap-1.5 sm:gap-2">
+              <h1 className="font-serif text-base sm:text-lg font-normal tracking-tight text-[#1C1917] italic leading-tight truncate">
+                HappyWife
+              </h1>
+              <span className="text-[9px] font-sans font-semibold tracking-wider px-1.5 sm:px-2 py-0.5 rounded-full bg-[#1C1917] text-white shrink-0">
+                HQ
+              </span>
+              <span className="text-[10px] font-sans font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FAF8F5] border border-[#EAE6DF] text-[#78716C] whitespace-nowrap hidden md:inline-flex">
+                Husband Tracker
+              </span>
             </div>
           </div>
 
@@ -621,30 +619,29 @@ export default function HusbandTrackerPage() {
             <button
               onClick={() => setIsAddOpen(true)}
               type="button"
-              className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-sans font-medium bg-[#1C1917] hover:bg-[#2E2A27] text-white active:scale-95 transition-all shadow-none"
+              className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-sans font-medium bg-[#1C1917] hover:bg-[#2E2A27] text-white active:scale-95 transition-all shadow-none shrink-0"
               title="Add a secret surprise gift for her"
             >
               <Plus size={13} weight="bold" />
               <span className="hidden sm:inline">Add Surprise Gift</span>
-              <span className="sm:hidden">Add Gift</span>
+              <span className="sm:hidden">Surprise</span>
             </button>
 
             <button
               onClick={handleShareWithWife}
               type="button"
-              className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-sans font-medium bg-white text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-95 transition-all shadow-none"
+              className="flex items-center gap-1 p-2 sm:px-3 sm:py-1.5 rounded-full text-xs font-sans font-medium bg-white text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-95 transition-all shadow-none shrink-0"
               title="Send wishlist link to your wife"
             >
               {copied ? (
                 <>
-                  <Check size={13} weight="bold" className="text-[#2D5837]" />
-                  <span className="text-[#2D5837]">Copied</span>
+                  <Check size={14} weight="bold" className="text-[#2D5837]" />
+                  <span className="text-[#2D5837] hidden sm:inline">Copied</span>
                 </>
               ) : (
                 <>
-                  <ShareNetwork size={13} weight="bold" />
+                  <ShareNetwork size={14} weight="bold" />
                   <span className="hidden sm:inline">Send to Wife</span>
-                  <span className="sm:hidden">Share</span>
                 </>
               )}
             </button>
@@ -652,12 +649,11 @@ export default function HusbandTrackerPage() {
             <button
               onClick={() => setShowPwaTip(true)}
               type="button"
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-sans font-medium bg-white text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-95 transition-all shadow-none"
+              className="flex items-center gap-1 p-2 sm:px-3 sm:py-1.5 rounded-full text-xs font-sans font-medium bg-white text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-95 transition-all shadow-none shrink-0"
               title="Install HappyWife HQ to home screen"
             >
-              <DeviceMobile size={13} weight="bold" />
+              <DeviceMobile size={14} weight="bold" />
               <span className="hidden sm:inline">Install HQ</span>
-              <span className="sm:hidden">Install</span>
             </button>
 
             <button
@@ -667,7 +663,7 @@ export default function HusbandTrackerPage() {
               className="p-2 rounded-full bg-white text-[#78716C] hover:text-[#1C1917] border border-[#EAE6DF] hover:border-[#D5D0C7] active:scale-90 transition-transform shrink-0"
               title="Re-check store prices"
             >
-              <ArrowsClockwise size={15} className={isRefreshing ? "animate-spin text-[#9F2F44]" : ""} />
+              <ArrowsClockwise size={14} className={isRefreshing ? "animate-spin text-[#9F2F44]" : ""} />
             </button>
           </div>
         </div>
@@ -883,14 +879,12 @@ export default function HusbandTrackerPage() {
                     {/* Top status bar */}
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {item.isSecret && (
+                        {item.isSecret ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDF2F4] text-[#9F2F44] text-[10px] font-sans font-medium border border-[#F5D0D6]">
                             <LockKey size={11} weight="fill" />
                             <span>Secret Surprise</span>
                           </span>
-                        )}
-
-                        {item.isStarred ? (
+                        ) : item.isStarred ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FEF8E7] text-[#8C6207] text-[10px] font-sans font-medium border border-[#F2DEAC]">
                             <Star size={11} weight="fill" className="text-[#8C6207]" />
                             <span>Favorited by Her</span>
