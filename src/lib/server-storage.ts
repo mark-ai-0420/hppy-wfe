@@ -61,9 +61,9 @@ export function sanitizeCode(code?: string | null): string {
     throw new Error("Invalid couple code: code is required");
   }
   const clean = code.trim().toLowerCase();
-  if (!/^[a-z0-9][a-z0-9_-]{7,49}$/.test(clean)) {
+  if (!/^[a-z0-9][a-z0-9_-]{5,49}$/.test(clean)) {
     throw new Error(
-      "Invalid couple code: must be 8-50 alphanumeric characters (e.g. mark-and-wife or hw-8f3a9b2c4e1d)"
+      "Invalid couple code: must be 6-50 alphanumeric characters (e.g. mark-and-wife or mhhplmv)"
     );
   }
   if (RESERVED_CODES.has(clean)) {

@@ -60,8 +60,8 @@ const SEQUENTIAL_PATTERNS = [
 function validateCoupleCode(code: string): string | null {
   const clean = code.trim().toLowerCase();
   if (!clean) return "Please enter a couple code.";
-  if (!/^[a-z0-9][a-z0-9_-]{7,49}$/.test(clean)) {
-    return "Code must be 8-50 alphanumeric characters (e.g. mark-and-wife or happy-hearts-8f3a).";
+  if (!/^[a-z0-9][a-z0-9_-]{5,49}$/.test(clean)) {
+    return "Code must be 6-50 alphanumeric characters (e.g. mark-and-wife or mhhplmv).";
   }
   const reserved = ["default", "none", "null", "admin", "api", "all", "system", "root", "public", "shared"];
   if (reserved.includes(clean)) {
@@ -94,6 +94,7 @@ export default function HusbandTrackerPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [coupleCode, setCoupleCode] = useState<string>("");
+  const [husbandCodeError, setHusbandCodeError] = useState<string>("");
   const [showPwaTip, setShowPwaTip] = useState(false);
   const coupleCodeRef = React.useRef(coupleCode);
   useEffect(() => {
@@ -891,9 +892,11 @@ export default function HusbandTrackerPage() {
               const val = (el?.value || "").trim().toLowerCase();
               const err = validateCoupleCode(val);
               if (err) {
+                setHusbandCodeError(err);
                 showToast(err);
                 return;
               }
+              setHusbandCodeError("");
               setCoupleCode(val);
               localStorage.setItem("happywife_couple_code", val);
               const url = new URL(window.location.href);
@@ -905,9 +908,15 @@ export default function HusbandTrackerPage() {
             <input
               type="text"
               id="husband-couple-code-input"
-              placeholder="e.g. mark-and-wife"
+              onChange={() => setHusbandCodeError("")}
+              placeholder="e.g. mark-and-wife or mhhplmv"
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#0F172A] border border-[#334155] text-xs font-mono text-white text-center placeholder-[#64748B] focus:outline-none focus:border-[#FDE68A]"
             />
+            {husbandCodeError && (
+              <p className="text-[11px] font-sans text-rose-400 font-medium text-center">
+                ⚠️ {husbandCodeError}
+              </p>
+            )}
             <button
               type="submit"
               className="w-full py-2.5 rounded-xl bg-[#FDE68A] hover:bg-[#FCD34D] text-[#090D16] text-xs font-sans font-semibold tracking-wide transition-all active:scale-98"

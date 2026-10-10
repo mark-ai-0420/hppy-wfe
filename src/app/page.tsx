@@ -56,8 +56,8 @@ const SEQUENTIAL_PATTERNS = [
 function validateCoupleCode(code: string): string | null {
   const clean = code.trim().toLowerCase();
   if (!clean) return "Please enter a couple code.";
-  if (!/^[a-z0-9][a-z0-9_-]{7,49}$/.test(clean)) {
-    return "Code must be 8-50 alphanumeric characters (e.g. mark-and-wife or happy-hearts-8f3a).";
+  if (!/^[a-z0-9][a-z0-9_-]{5,49}$/.test(clean)) {
+    return "Code must be 6-50 alphanumeric characters (e.g. mark-and-wife or mhhplmv).";
   }
   const reserved = ["default", "none", "null", "admin", "api", "all", "system", "root", "public", "shared"];
   if (reserved.includes(clean)) {
@@ -105,6 +105,7 @@ export default function WifeMainWishlistPage() {
   const [onboardingTab, setOnboardingTab] = useState<"create" | "join">("create");
   const [onboardingCodeInput, setOnboardingCodeInput] = useState("");
   const [onboardingCreatedCode, setOnboardingCreatedCode] = useState<string | null>(null);
+  const [onboardingError, setOnboardingError] = useState<string>("");
 
   // Form states
   const [linkInput, setLinkInput] = useState("");
@@ -367,9 +368,11 @@ export default function WifeMainWishlistPage() {
     const clean = code.trim().toLowerCase();
     const err = validateCoupleCode(clean);
     if (err) {
+      setOnboardingError(err);
       showToast(err);
       return;
     }
+    setOnboardingError("");
     setCoupleCode(clean);
     localStorage.setItem("happywife_couple_code", clean);
     setOnboardingCreatedCode(clean);
@@ -383,9 +386,11 @@ export default function WifeMainWishlistPage() {
     const clean = code.trim().toLowerCase();
     const err = validateCoupleCode(clean);
     if (err) {
+      setOnboardingError(err);
       showToast(err);
       return;
     }
+    setOnboardingError("");
     setCoupleCode(clean);
     localStorage.setItem("happywife_couple_code", clean);
     setShowOnboardingModal(false);
@@ -1594,7 +1599,10 @@ export default function WifeMainWishlistPage() {
                 <div className="flex rounded-xl bg-[#FAF8F5] p-1 border border-[#EAE6DF]">
                   <button
                     type="button"
-                    onClick={() => setOnboardingTab("create")}
+                    onClick={() => {
+                      setOnboardingError("");
+                      setOnboardingTab("create");
+                    }}
                     className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all ${
                       onboardingTab === "create"
                         ? "bg-white text-[#1C1917] shadow-xs"
@@ -1605,7 +1613,10 @@ export default function WifeMainWishlistPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setOnboardingTab("join")}
+                    onClick={() => {
+                      setOnboardingError("");
+                      setOnboardingTab("join");
+                    }}
                     className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-all ${
                       onboardingTab === "join"
                         ? "bg-white text-[#1C1917] shadow-xs"
@@ -1626,21 +1637,30 @@ export default function WifeMainWishlistPage() {
                         <input
                           type="text"
                           value={onboardingCodeInput}
-                          onChange={(e) =>
-                            setOnboardingCodeInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
-                          }
-                          placeholder="e.g. sarah-and-alex"
+                          onChange={(e) => {
+                            setOnboardingError("");
+                            setOnboardingCodeInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""));
+                          }}
+                          placeholder="e.g. sarah-and-alex or mhhplmv"
                           className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-mono text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white"
                         />
                         <button
                           type="button"
-                          onClick={() => setOnboardingCodeInput(generateRandomCoupleCode())}
+                          onClick={() => {
+                            setOnboardingError("");
+                            setOnboardingCodeInput(generateRandomCoupleCode());
+                          }}
                           className="px-3 py-2.5 rounded-xl bg-[#FAF8F5] hover:bg-[#F2EFE9] border border-[#EAE6DF] text-xs font-sans text-[#78716C] hover:text-[#1C1917] shrink-0"
                           title="Generate random code"
                         >
                           🎲 Auto
                         </button>
                       </div>
+                      {onboardingError && (
+                        <p className="text-[11px] font-sans text-rose-500 font-medium mt-1.5 leading-snug">
+                          ⚠️ {onboardingError}
+                        </p>
+                      )}
                       <p className="text-[11px] font-sans text-[#78716C] mt-1.5 leading-relaxed">
                         This creates a 100% private, isolated space. No other couple will see your wishes.
                       </p>
@@ -1663,12 +1683,18 @@ export default function WifeMainWishlistPage() {
                       <input
                         type="text"
                         value={onboardingCodeInput}
-                        onChange={(e) =>
-                          setOnboardingCodeInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
-                        }
-                        placeholder="e.g. sarah-and-alex"
+                        onChange={(e) => {
+                          setOnboardingError("");
+                          setOnboardingCodeInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""));
+                        }}
+                        placeholder="e.g. sarah-and-alex or mhhplmv"
                         className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#EAE6DF] text-xs font-mono text-[#1C1917] focus:outline-none focus:border-[#1C1917] focus:bg-white"
                       />
+                      {onboardingError && (
+                        <p className="text-[11px] font-sans text-rose-500 font-medium mt-1.5 leading-snug">
+                          ⚠️ {onboardingError}
+                        </p>
+                      )}
                     </div>
 
                     <button
