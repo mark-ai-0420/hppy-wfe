@@ -33,15 +33,50 @@ import {
   Tag,
 } from "@phosphor-icons/react";
 
+const SEQUENTIAL_PATTERNS = [
+  // Numbers
+  "0123", "1234", "2345", "3456", "4567", "5678", "6789", "7890",
+  "9876", "8765", "7654", "6543", "5432", "4321", "3210", "2109",
+  // Alphabet ascending
+  "abcd", "bcde", "cdef", "defg", "efgh", "fghi", "ghij", "hijk",
+  "ijkl", "jklm", "klmn", "lmno", "mnop", "nopq", "opqr", "pqrs",
+  "qrst", "rstu", "stuv", "tuvw", "uvwx", "vwxy", "wxyz",
+  // Alphabet descending
+  "dcba", "edcb", "fedc", "gfed", "hgfe", "ihgf", "jihg", "kjih",
+  "lkji", "mlkj", "nmlk", "onml", "ponm", "qpon", "rqpo", "srqp",
+  "tsrq", "utsr", "vuts", "wvut", "xwvu", "yxwv", "zyxw",
+  // Keyboard walks
+  "qwer", "wert", "erty", "rtyu", "tyui", "yuio", "uiop",
+  "asdf", "sdfg", "dfgh", "fghj", "ghjk", "hjkl",
+  "zxcv", "xcvb", "cvbn", "vbnm",
+  // Common keywords
+  "password", "welcome", "tracker", "wishlist", "couples",
+];
+
 function validateCoupleCode(code: string): string | null {
   const clean = code.trim().toLowerCase();
   if (!clean) return "Please enter a couple code.";
-  if (!/^[a-z0-9][a-z0-9_-]{1,49}$/.test(clean)) {
-    return "Code must be 2-50 alphanumeric characters (letters, numbers, hyphens, underscores).";
+  if (!/^[a-z0-9][a-z0-9_-]{7,49}$/.test(clean)) {
+    return "Code must be 8-50 alphanumeric characters (e.g. mark-and-wife or happy-hearts-8f3a).";
   }
   const reserved = ["default", "none", "null", "admin", "api", "all", "system", "root", "public", "shared"];
   if (reserved.includes(clean)) {
     return `The code '${clean}' is reserved. Please choose another.`;
+  }
+  for (const seq of SEQUENTIAL_PATTERNS) {
+    if (clean.includes(seq)) {
+      return "Please choose a more secure, less predictable code.";
+    }
+  }
+  if (/(.)\1{2,}/.test(clean)) {
+    return "Please choose a code without repetitive characters.";
+  }
+  if (/([a-z0-9]{3,})\1+/.test(clean)) {
+    return "Please choose a code without repeating patterns.";
+  }
+  const uniqueChars = new Set(clean.replace(/[-_]/g, "")).size;
+  if (uniqueChars < 4) {
+    return "Please choose a code with more character variety.";
   }
   return null;
 }
@@ -298,12 +333,34 @@ export default function WifeMainWishlistPage() {
   };
 
   const generateRandomCoupleCode = () => {
-    const adjectives = ["happy", "sweet", "cozy", "golden", "starry", "sunny", "lovely", "lucky", "velvet", "blessed"];
-    const nouns = ["hearts", "duo", "spouses", "partners", "lovers", "family", "story", "nest", "haven", "oasis"];
-    const randAdj = adjectives[Math.floor(Math.random() * adjectives.length)];
-    const randNoun = nouns[Math.floor(Math.random() * nouns.length)];
-    const randNum = Math.floor(1000 + Math.random() * 9000);
-    return `${randAdj}-${randNoun}-${randNum}`;
+    const adjectives = [
+      "happy", "sweet", "cozy", "golden", "starry", "sunny",
+      "lovely", "lucky", "velvet", "blessed", "tender", "warm"
+    ];
+    const nouns = [
+      "hearts", "duo", "spouses", "partners", "nest", "haven",
+      "oasis", "bond", "story", "cove", "bloom", "cherish"
+    ];
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const randAdj = adjectives[Math.floor(Math.random() * adjectives.length)];
+      const randNoun = nouns[Math.floor(Math.random() * nouns.length)];
+      let randHex = "";
+      if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+        const arr = new Uint8Array(4);
+        window.crypto.getRandomValues(arr);
+        randHex = Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
+      } else {
+        const hexChars = "0123456789abcdef";
+        for (let i = 0; i < 8; i++) {
+          randHex += hexChars[Math.floor(Math.random() * hexChars.length)];
+        }
+      }
+      const candidate = `${randAdj}-${randNoun}-${randHex}`;
+      if (!validateCoupleCode(candidate)) {
+        return candidate;
+      }
+    }
+    return "happy-hearts-8f3a2b1c";
   };
 
   const handleCompleteOnboardingCreate = (code: string) => {
@@ -419,16 +476,7 @@ export default function WifeMainWishlistPage() {
 
       showToast("💖 Added to your wishlist!");
       fetchWifeItems(activeCodeSnapshot);
-      // Reset
-      setLinkInput("");
-      setTitle("");
-      setBrandVendor("");
-      setPrice("");
-      setImageUrl("");
-      setVariantNotes("");
-      setIsStarred(false);
-      setProductType("other");
-      setIsAddOpen(false);
+      resetAddForm();
     } catch {
       setErrorMsg("Failed to save. Please try again.");
     } finally {

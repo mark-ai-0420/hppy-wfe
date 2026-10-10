@@ -37,6 +37,54 @@ import {
 } from "@phosphor-icons/react";
 import confetti from "canvas-confetti";
 
+const SEQUENTIAL_PATTERNS = [
+  // Numbers
+  "0123", "1234", "2345", "3456", "4567", "5678", "6789", "7890",
+  "9876", "8765", "7654", "6543", "5432", "4321", "3210", "2109",
+  // Alphabet ascending
+  "abcd", "bcde", "cdef", "defg", "efgh", "fghi", "ghij", "hijk",
+  "ijkl", "jklm", "klmn", "lmno", "mnop", "nopq", "opqr", "pqrs",
+  "qrst", "rstu", "stuv", "tuvw", "uvwx", "vwxy", "wxyz",
+  // Alphabet descending
+  "dcba", "edcb", "fedc", "gfed", "hgfe", "ihgf", "jihg", "kjih",
+  "lkji", "mlkj", "nmlk", "onml", "ponm", "qpon", "rqpo", "srqp",
+  "tsrq", "utsr", "vuts", "wvut", "xwvu", "yxwv", "zyxw",
+  // Keyboard walks
+  "qwer", "wert", "erty", "rtyu", "tyui", "yuio", "uiop",
+  "asdf", "sdfg", "dfgh", "fghj", "ghjk", "hjkl",
+  "zxcv", "xcvb", "cvbn", "vbnm",
+  // Common keywords
+  "password", "welcome", "tracker", "wishlist", "couples",
+];
+
+function validateCoupleCode(code: string): string | null {
+  const clean = code.trim().toLowerCase();
+  if (!clean) return "Please enter a couple code.";
+  if (!/^[a-z0-9][a-z0-9_-]{7,49}$/.test(clean)) {
+    return "Code must be 8-50 alphanumeric characters (e.g. mark-and-wife or happy-hearts-8f3a).";
+  }
+  const reserved = ["default", "none", "null", "admin", "api", "all", "system", "root", "public", "shared"];
+  if (reserved.includes(clean)) {
+    return `The code '${clean}' is reserved. Please choose another.`;
+  }
+  for (const seq of SEQUENTIAL_PATTERNS) {
+    if (clean.includes(seq)) {
+      return "Please enter a valid, non-trivial couple code.";
+    }
+  }
+  if (/(.)\1{2,}/.test(clean)) {
+    return "Please enter a code without repetitive characters.";
+  }
+  if (/([a-z0-9]{3,})\1+/.test(clean)) {
+    return "Please enter a code without repeating patterns.";
+  }
+  const uniqueChars = new Set(clean.replace(/[-_]/g, "")).size;
+  if (uniqueChars < 4) {
+    return "Code lacks sufficient character variety.";
+  }
+  return null;
+}
+
 export default function HusbandTrackerPage() {
   const [items, setItems] = useState<WishlistItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -83,18 +131,7 @@ export default function HusbandTrackerPage() {
     }, 3500);
   };
 
-  const validateCoupleCode = (code: string): string | null => {
-    const clean = code.trim().toLowerCase();
-    if (!clean) return "Please enter a couple code.";
-    if (!/^[a-z0-9][a-z0-9_-]{1,49}$/.test(clean)) {
-      return "Code must be 2-50 alphanumeric characters (e.g. mark-and-wife).";
-    }
-    const reserved = ["default", "none", "null", "admin", "api", "all", "system", "root", "public", "shared"];
-    if (reserved.includes(clean)) {
-      return `The code '${clean}' is reserved. Please choose another.`;
-    }
-    return null;
-  };
+
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -143,37 +180,149 @@ export default function HusbandTrackerPage() {
     setIsInitialized(true);
   }, []);
 
-  const handlePinDigit = useCallback((digit: string) => {
-    setPinInput((prev) => {
-      if (prev.length >= 4) return prev;
-      const nextPin = prev + digit;
-      setPinError(null);
-
-      if (nextPin.length === 4) {
-        if (isSettingPin) {
-          localStorage.setItem("happywife_hq_pin", nextPin);
-          localStorage.setItem("happywife_hq_unlocked", "true");
-          setSavedPin(nextPin);
-          setIsSettingPin(false);
-          setIsLocked(false);
-          showToast("HQ Passcode set! Your phone is unlocked.");
-          return "";
-        } else if (savedPin && nextPin === savedPin) {
-          localStorage.setItem("happywife_hq_unlocked", "true");
-          setIsLocked(false);
-          showToast("Welcome back to HQ!");
-          return "";
+  // Sync server PIN status when coupleCode changes
+  useEffect(() => {
+    if (!coupleCode) return;
+    fetch(`/api/pin?code=${encodeURIComponent(coupleCode)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.hasPin === false) {
+          setIsSettingPin(true);
+          setIsLocked(true);
         } else {
-          setPinError("Incorrect PIN. Please try again.");
-          setTimeout(() => {
-            setPinInput("");
-          }, 500);
-          return nextPin;
+          setIsSettingPin(false);
+        }
+      })
+      .catch(() => {});
+  }, [coupleCode]);
+
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const fetchSeqRef = React.useRef(0);
+
+  const fetchItems = useCallback(
+    async (pinOverride?: string) => {
+      const currentSeq = ++fetchSeqRef.current;
+      if (!coupleCode || !coupleCode.trim()) {
+        if (currentSeq === fetchSeqRef.current) {
+          setItems([]);
+          setIsLoading(false);
+        }
+        return;
+      }
+      setLoadError(null);
+      try {
+        const pinToUse =
+          pinOverride ||
+          savedPin ||
+          (typeof window !== "undefined" ? localStorage.getItem("happywife_hq_pin") : null) ||
+          "";
+        const url = `/api/items?role=husband&code=${encodeURIComponent(coupleCode)}`;
+        const headers: Record<string, string> = {};
+        if (pinToUse) {
+          headers["x-husband-pin"] = pinToUse;
+        }
+        const res = await fetch(url, { headers });
+        if (res.ok) {
+          const data: WishlistItem[] = await res.json();
+          if (currentSeq === fetchSeqRef.current) {
+            setItems(data);
+            setLoadError(null);
+          }
+        } else if (res.status === 401) {
+          if (currentSeq === fetchSeqRef.current) {
+            setIsLocked(true);
+            localStorage.removeItem("happywife_hq_unlocked");
+          }
+        } else {
+          if (currentSeq === fetchSeqRef.current) {
+            setLoadError("Failed to load wishlist items from server.");
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching tracker items:", err);
+        if (currentSeq === fetchSeqRef.current) {
+          setLoadError("Unable to connect to server. Please check your connection.");
+        }
+      } finally {
+        if (currentSeq === fetchSeqRef.current) {
+          setIsLoading(false);
         }
       }
-      return nextPin;
-    });
-  }, [isSettingPin, savedPin]);
+    },
+    [coupleCode, savedPin]
+  );
+
+  const handlePinDigit = useCallback(
+    (digit: string) => {
+      setPinInput((prev) => {
+        if (prev.length >= 4) return prev;
+        const nextPin = prev + digit;
+        setPinError(null);
+
+        if (nextPin.length === 4) {
+          (async () => {
+            try {
+              if (isSettingPin) {
+                const res = await fetch(`/api/pin?code=${encodeURIComponent(coupleCode)}`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "set", pin: nextPin }),
+                });
+                if (res.ok) {
+                  localStorage.setItem("happywife_hq_pin", nextPin);
+                  localStorage.setItem("happywife_hq_unlocked", "true");
+                  setSavedPin(nextPin);
+                  setIsSettingPin(false);
+                  setIsLocked(false);
+                  setPinInput("");
+                  showToast("HQ Passcode set! Your phone is unlocked.");
+                  fetchItems(nextPin);
+                  return;
+                } else {
+                  const data = await res.json().catch(() => ({}));
+                  setPinError(data.error || "Failed to set PIN on server.");
+                  setTimeout(() => setPinInput(""), 600);
+                  return;
+                }
+              } else {
+                const res = await fetch(`/api/pin?code=${encodeURIComponent(coupleCode)}`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "verify", pin: nextPin }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok && data.valid) {
+                  localStorage.setItem("happywife_hq_pin", nextPin);
+                  localStorage.setItem("happywife_hq_unlocked", "true");
+                  setSavedPin(nextPin);
+                  setIsLocked(false);
+                  setPinInput("");
+                  showToast("Welcome back to HQ!");
+                  fetchItems(nextPin);
+                  return;
+                }
+                setPinError("Incorrect PIN. Please try again.");
+                setTimeout(() => setPinInput(""), 600);
+              }
+            } catch {
+              if (savedPin && nextPin === savedPin) {
+                localStorage.setItem("happywife_hq_unlocked", "true");
+                setIsLocked(false);
+                setPinInput("");
+                showToast("Welcome back to HQ (offline)!");
+                fetchItems(nextPin);
+                return;
+              }
+              setPinError("Connection error. Please try again.");
+              setTimeout(() => setPinInput(""), 600);
+            }
+          })();
+        }
+        return nextPin;
+      });
+    },
+    [coupleCode, isSettingPin, savedPin, fetchItems]
+  );
 
   const handlePinBackspace = useCallback(() => {
     setPinInput((prev) => prev.slice(0, -1));
@@ -202,49 +351,10 @@ export default function HusbandTrackerPage() {
     showToast("HQ locked. Passcode required to re-enter.");
   };
 
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const fetchSeqRef = React.useRef(0);
-
-  const fetchItems = useCallback(async () => {
-    const currentSeq = ++fetchSeqRef.current;
-    if (!coupleCode || !coupleCode.trim()) {
-      if (currentSeq === fetchSeqRef.current) {
-        setItems([]);
-        setIsLoading(false);
-      }
-      return;
-    }
-    setLoadError(null);
-    try {
-      const url = `/api/items?role=husband&code=${encodeURIComponent(coupleCode)}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data: WishlistItem[] = await res.json();
-        if (currentSeq === fetchSeqRef.current) {
-          setItems(data);
-          setLoadError(null);
-        }
-      } else {
-        if (currentSeq === fetchSeqRef.current) {
-          setLoadError("Failed to load wishlist items from server.");
-        }
-      }
-    } catch (err) {
-      console.error("Error fetching tracker items:", err);
-      if (currentSeq === fetchSeqRef.current) {
-        setLoadError("Unable to connect to server. Please check your connection.");
-      }
-    } finally {
-      if (currentSeq === fetchSeqRef.current) {
-        setIsLoading(false);
-      }
-    }
-  }, [coupleCode]);
-
   useEffect(() => {
     if (!isInitialized || isLocked || !coupleCode) return;
     fetchItems();
-    const interval = setInterval(fetchItems, 6000);
+    const interval = setInterval(() => fetchItems(), 6000);
     return () => clearInterval(interval);
   }, [isInitialized, isLocked, coupleCode, fetchItems]);
 
@@ -291,6 +401,10 @@ export default function HusbandTrackerPage() {
     }
 
     const activeCodeSnapshot = coupleCode;
+    const pinToUse =
+      savedPin ||
+      (typeof window !== "undefined" ? localStorage.getItem("happywife_hq_pin") : null) ||
+      "";
 
     setItems((prev) =>
       prev.map((i) => (i.id === item.id ? { ...i, status: newStatus } : i))
@@ -300,9 +414,11 @@ export default function HusbandTrackerPage() {
       const patchUrl = activeCodeSnapshot
         ? `/api/items/${item.id}?code=${encodeURIComponent(activeCodeSnapshot)}`
         : `/api/items/${item.id}`;
+      const patchHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (pinToUse) patchHeaders["x-husband-pin"] = pinToUse;
       const res = await fetch(patchUrl, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: patchHeaders,
         body: JSON.stringify({ status: newStatus }),
       });
 
@@ -328,13 +444,19 @@ export default function HusbandTrackerPage() {
     e.stopPropagation();
     if (confirm("Remove this item from the tracker?")) {
       const activeCodeSnapshot = coupleCode;
+      const pinToUse =
+        savedPin ||
+        (typeof window !== "undefined" ? localStorage.getItem("happywife_hq_pin") : null) ||
+        "";
 
       try {
         setItems((prev) => prev.filter((i) => i.id !== id));
         const deleteUrl = activeCodeSnapshot
           ? `/api/items/${id}?code=${encodeURIComponent(activeCodeSnapshot)}`
           : `/api/items/${id}`;
-        const res = await fetch(deleteUrl, { method: "DELETE" });
+        const delHeaders: Record<string, string> = {};
+        if (pinToUse) delHeaders["x-husband-pin"] = pinToUse;
+        const res = await fetch(deleteUrl, { method: "DELETE", headers: delHeaders });
 
         if (!res.ok) {
           throw new Error("Failed to delete item");
@@ -360,6 +482,10 @@ export default function HusbandTrackerPage() {
     let failed = 0;
     let skipped = 0;
     const activeCodeSnapshot = coupleCode;
+    const pinToUse =
+      savedPin ||
+      (typeof window !== "undefined" ? localStorage.getItem("happywife_hq_pin") : null) ||
+      "";
 
     for (const item of items) {
       if (item.url && item.url.startsWith("http")) {
@@ -367,9 +493,11 @@ export default function HusbandTrackerPage() {
           const refreshUrl = activeCodeSnapshot
             ? `/api/cron/check-prices?code=${encodeURIComponent(activeCodeSnapshot)}`
             : "/api/cron/check-prices";
+          const cronHeaders: Record<string, string> = { "Content-Type": "application/json" };
+          if (pinToUse) cronHeaders["x-husband-pin"] = pinToUse;
           const res = await fetch(refreshUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: cronHeaders,
             body: JSON.stringify({
               url: item.url,
               previousPrice: item.currentPrice,
@@ -392,9 +520,11 @@ export default function HusbandTrackerPage() {
               const patchUrl = activeCodeSnapshot
                 ? `/api/items/${item.id}?code=${encodeURIComponent(activeCodeSnapshot)}`
                 : `/api/items/${item.id}`;
+              const patchHeaders: Record<string, string> = { "Content-Type": "application/json" };
+              if (pinToUse) patchHeaders["x-husband-pin"] = pinToUse;
               const patchRes = await fetch(patchUrl, {
                 method: "PATCH",
-                headers: { "Content-Type": "application/json" },
+                headers: patchHeaders,
                 body: JSON.stringify({ currentPrice: data.currentPrice }),
               });
               if (patchRes.ok) {
@@ -426,6 +556,10 @@ export default function HusbandTrackerPage() {
     e.stopPropagation();
     const newSecret = !item.isSecret;
     const activeCodeSnapshot = coupleCode;
+    const pinToUse =
+      savedPin ||
+      (typeof window !== "undefined" ? localStorage.getItem("happywife_hq_pin") : null) ||
+      "";
 
     setItems((prev) =>
       prev.map((i) => (i.id === item.id ? { ...i, isSecret: newSecret } : i))
@@ -435,9 +569,11 @@ export default function HusbandTrackerPage() {
       const patchUrl = activeCodeSnapshot
         ? `/api/items/${item.id}?code=${encodeURIComponent(activeCodeSnapshot)}`
         : `/api/items/${item.id}`;
+      const patchHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (pinToUse) patchHeaders["x-husband-pin"] = pinToUse;
       const res = await fetch(patchUrl, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: patchHeaders,
         body: JSON.stringify({ isSecret: newSecret }),
       });
 
@@ -602,14 +738,20 @@ export default function HusbandTrackerPage() {
     }
 
     const activeCodeSnapshot = coupleCode;
+    const pinToUse =
+      savedPin ||
+      (typeof window !== "undefined" ? localStorage.getItem("happywife_hq_pin") : null) ||
+      "";
     setIsSaving(true);
     try {
       const postUrl = activeCodeSnapshot
         ? `/api/items?code=${encodeURIComponent(activeCodeSnapshot)}`
         : "/api/items";
+      const postHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (pinToUse) postHeaders["x-husband-pin"] = pinToUse;
       const res = await fetch(postUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: postHeaders,
         body: JSON.stringify({
           url: savedUrl,
           title: title.trim(),

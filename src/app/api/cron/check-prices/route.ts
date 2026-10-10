@@ -1,11 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractProductMetadata } from "@/lib/extractor";
-import { sanitizeCode, readServerItems } from "@/lib/server-storage";
+import { sanitizeCode, readServerItems, authenticateHusbandPin } from "@/lib/server-storage";
+import { checkRateLimit } from "@/lib/rate-limiter";
+
+function getClientIp(req: NextRequest): string {
+  return (
+    req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
+    req.headers.get("x-real-ip") ||
+    "anonymous"
+  );
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
+    const ip = getClientIp(req);
+    const rate = await checkRateLimit(`cron:price:${ip}`, 30, 60);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many price check requests. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": String(rate.resetSeconds) } }
+      );
+    }
+
+    const raw = await req.text();
+    if (raw.length > 8192) {
+      return NextResponse.json(
+        { error: "Payload too large. Maximum size is 8KB." },
+        { status: 413 }
+      );
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return NextResponse.json(
+          { error: "A valid JSON object payload is required." },
+          { status: 400 }
+        );
+      }
+    } catch {
       return NextResponse.json(
         { error: "A valid JSON object payload is required." },
         { status: 400 }
@@ -14,9 +48,9 @@ export async function POST(req: NextRequest) {
 
     const { url, previousPrice, currency } = body;
 
-    if (!url || typeof url !== "string" || !url.trim().startsWith("http")) {
+    if (!url || typeof url !== "string" || !url.trim().startsWith("http") || url.length > 2048) {
       return NextResponse.json(
-        { error: "A valid HTTP(S) URL is required to check price." },
+        { error: "A valid HTTP(S) URL (max 2048 characters) is required to check price." },
         { status: 400 }
       );
     }
@@ -30,13 +64,27 @@ export async function POST(req: NextRequest) {
       const isBearerValid = authHeader === `Bearer ${cronSecret}`;
 
       let isCoupleItemAuthorized = false;
-      const codeParam = req.nextUrl.searchParams.get("code") || body.code;
+      const codeParam = req.nextUrl.searchParams.get("code") || (typeof body.code === "string" ? body.code : null);
 
       if (codeParam && typeof codeParam === "string") {
         try {
           const sanitized = sanitizeCode(codeParam);
-          // Verify that the requested URL actually exists in this couple's wishlist storage
-          const items = await readServerItems("husband", sanitized);
+          const pinHeader = req.headers.get("x-husband-pin");
+          let isHusbandAuth = false;
+
+          if (pinHeader) {
+            const auth = await authenticateHusbandPin(sanitized, ip, pinHeader);
+            if (auth.locked) {
+              return NextResponse.json(
+                { error: "Too many incorrect PIN attempts. Locked out for security." },
+                { status: 429, headers: { "Retry-After": String(auth.retryAfterSeconds) } }
+              );
+            }
+            isHusbandAuth = auth.authorized;
+          }
+
+          // Items visible based on auth level
+          const items = await readServerItems(isHusbandAuth ? "husband" : "wife", sanitized, isHusbandAuth);
           isCoupleItemAuthorized = items.some((i) => i.url === trimmedUrl);
         } catch {
           isCoupleItemAuthorized = false;

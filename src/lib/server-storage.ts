@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
+import crypto from "crypto";
 import { Redis } from "@upstash/redis";
 import { WishlistItem, inferProductType } from "@/types/wishlist";
 
@@ -30,18 +31,61 @@ const RESERVED_CODES = new Set([
   "shared",
 ]);
 
+import {
+  acquirePinAttempt,
+  resetPinFailures,
+} from "@/lib/rate-limiter";
+
+const SEQUENTIAL_PATTERNS = [
+  // Numbers
+  "0123", "1234", "2345", "3456", "4567", "5678", "6789", "7890",
+  "9876", "8765", "7654", "6543", "5432", "4321", "3210", "2109",
+  // Alphabet ascending
+  "abcd", "bcde", "cdef", "defg", "efgh", "fghi", "ghij", "hijk",
+  "ijkl", "jklm", "klmn", "lmno", "mnop", "nopq", "opqr", "pqrs",
+  "qrst", "rstu", "stuv", "tuvw", "uvwx", "vwxy", "wxyz",
+  // Alphabet descending
+  "dcba", "edcb", "fedc", "gfed", "hgfe", "ihgf", "jihg", "kjih",
+  "lkji", "mlkj", "nmlk", "onml", "ponm", "qpon", "rqpo", "srqp",
+  "tsrq", "utsr", "vuts", "wvut", "xwvu", "yxwv", "zyxw",
+  // Keyboard walks
+  "qwer", "wert", "erty", "rtyu", "tyui", "yuio", "uiop",
+  "asdf", "sdfg", "dfgh", "fghj", "ghjk", "hjkl",
+  "zxcv", "xcvb", "cvbn", "vbnm",
+  // Common keywords
+  "password", "welcome", "tracker", "wishlist", "couples",
+];
+
 export function sanitizeCode(code?: string | null): string {
   if (!code || typeof code !== "string") {
     throw new Error("Invalid couple code: code is required");
   }
   const clean = code.trim().toLowerCase();
-  if (!/^[a-z0-9][a-z0-9_-]{1,49}$/.test(clean)) {
+  if (!/^[a-z0-9][a-z0-9_-]{7,49}$/.test(clean)) {
     throw new Error(
-      "Invalid couple code: must be 2-50 alphanumeric characters (letters, numbers, hyphens, underscores)"
+      "Invalid couple code: must be 8-50 alphanumeric characters (e.g. mark-and-wife or hw-8f3a9b2c4e1d)"
     );
   }
   if (RESERVED_CODES.has(clean)) {
     throw new Error("Invalid couple code: reserved identifier");
+  }
+  // Reject sequential or keyboard walk patterns
+  for (const seq of SEQUENTIAL_PATTERNS) {
+    if (clean.includes(seq)) {
+      throw new Error("Invalid couple code: code is too predictable or easily guessable");
+    }
+  }
+  // Reject repeating single characters of length >= 3 (e.g. aaa, 111)
+  if (/(.)\1{2,}/.test(clean)) {
+    throw new Error("Invalid couple code: code is too predictable or easily guessable");
+  }
+  // Reject repeating substring chunks of length >= 3 (e.g. abcdabcd, qwerqwer)
+  if (/([a-z0-9]{3,})\1+/.test(clean)) {
+    throw new Error("Invalid couple code: code is too predictable or easily guessable");
+  }
+  const uniqueChars = new Set(clean.replace(/[-_]/g, "")).size;
+  if (uniqueChars < 4) {
+    throw new Error("Invalid couple code: code lacks sufficient randomness");
   }
   return clean;
 }
@@ -107,9 +151,146 @@ async function ensureDataFile(code: string): Promise<string> {
   return filePath;
 }
 
+function getPinRedisKey(code: string): string {
+  const safe = sanitizeCode(code);
+  return `hppy:pin:${safe}`;
+}
+
+function getPinFilePath(code: string): string {
+  const safe = sanitizeCode(code);
+  return path.join(DATA_DIR, `pin_${safe}.json`);
+}
+
+function hashPin(pin: string, code: string): string {
+  return crypto.createHash("sha256").update(`${pin.trim()}:${code}`).digest("hex");
+}
+
+export async function setHusbandPin(code: string, pin: string): Promise<void> {
+  const safeCode = sanitizeCode(code);
+  const trimmed = pin.trim();
+  if (!/^[0-9]{4,8}$/.test(trimmed)) {
+    throw new Error("Invalid PIN: must be 4 to 8 numeric digits");
+  }
+  const hash = hashPin(trimmed, safeCode);
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(getPinRedisKey(safeCode), hash);
+    return;
+  }
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(getPinFilePath(safeCode), JSON.stringify({ hash }), "utf-8");
+}
+
+export async function setHusbandPinIfAbsent(code: string, pin: string): Promise<boolean> {
+  const safeCode = sanitizeCode(code);
+  const trimmed = pin.trim();
+  if (!/^[0-9]{4,8}$/.test(trimmed)) {
+    throw new Error("Invalid PIN: must be 4 to 8 numeric digits");
+  }
+  const hash = hashPin(trimmed, safeCode);
+  const redis = getRedis();
+  if (redis) {
+    const res = await redis.set(getPinRedisKey(safeCode), hash, { nx: true });
+    return res === "OK";
+  }
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  try {
+    await fs.writeFile(getPinFilePath(safeCode), JSON.stringify({ hash }), {
+      encoding: "utf-8",
+      flag: "wx",
+    });
+    return true;
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") {
+      return false;
+    }
+    throw err;
+  }
+}
+
+export async function hasHusbandPin(code: string): Promise<boolean> {
+  const safeCode = sanitizeCode(code);
+  const redis = getRedis();
+  if (redis) {
+    const val = await redis.get<string>(getPinRedisKey(safeCode));
+    return Boolean(val);
+  }
+  try {
+    const raw = await fs.readFile(getPinFilePath(safeCode), "utf-8");
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed?.hash);
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyHusbandPin(code: string, pin?: string | null): Promise<boolean> {
+  const safeCode = sanitizeCode(code);
+  const redis = getRedis();
+  let storedHash: string | null = null;
+  if (redis) {
+    storedHash = await redis.get<string>(getPinRedisKey(safeCode));
+  } else {
+    try {
+      const raw = await fs.readFile(getPinFilePath(safeCode), "utf-8");
+      const parsed = JSON.parse(raw);
+      storedHash = typeof parsed?.hash === "string" ? parsed.hash : null;
+    } catch {
+      storedHash = null;
+    }
+  }
+
+  // If no PIN has been set yet on this space, verification always fails.
+  // PIN enrollment must be performed explicitly via setHusbandPinIfAbsent / /api/pin.
+  if (!storedHash) {
+    return false;
+  }
+
+  if (!pin || typeof pin !== "string") {
+    return false;
+  }
+
+  const computedHash = hashPin(pin, safeCode);
+  const a = Buffer.from(computedHash);
+  const b = Buffer.from(storedHash);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export async function authenticateHusbandPin(
+  code: string,
+  ip: string,
+  pin?: string | null
+): Promise<{ authorized: boolean; locked?: boolean; retryAfterSeconds?: number }> {
+  const safeCode = sanitizeCode(code);
+
+  // 1. Atomic attempt admission: consume quota BEFORE crypto verification
+  const admission = await acquirePinAttempt(safeCode, ip);
+  if (!admission.allowed) {
+    return {
+      authorized: false,
+      locked: true,
+      retryAfterSeconds: admission.retryAfterSeconds,
+    };
+  }
+
+  // 2. Only admitted attempts reach verification
+  const isAuth = await verifyHusbandPin(safeCode, pin);
+  if (isAuth) {
+    await resetPinFailures(safeCode, ip);
+    return { authorized: true };
+  }
+
+  return {
+    authorized: false,
+    locked: false,
+  };
+}
+
 export async function readServerItems(
   role?: "wife" | "husband",
-  code?: string | null
+  code?: string | null,
+  isHusbandAuthenticated = false
 ): Promise<WishlistItem[]> {
   const safeCode = sanitizeCode(code);
   try {
@@ -148,8 +329,8 @@ export async function readServerItems(
       items = parsed;
     }
 
-    if (role === "wife") {
-      // Wife View Filter:
+    if (role !== "husband" || !isHusbandAuthenticated) {
+      // Wife View / Non-authenticated Filter:
       // 1. Exclude secret items (planned as surprises)
       // 2. Exclude items marked purchased or delivered (no spoilers!)
       return items.filter(
@@ -404,7 +585,10 @@ export async function createServerItem(
   const lockKey = getLockKey(safeCode);
 
   return withLock(lockKey, async (ctx) => {
-    const current = await readServerItems("husband", safeCode);
+    const current = await readServerItems("husband", safeCode, true);
+    if (current.length >= 200) {
+      throw new Error("Wishlist capacity limit reached (maximum 200 items per couple space)");
+    }
     const now = new Date().toISOString();
     const id = "item-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
 
@@ -436,17 +620,34 @@ export async function createServerItem(
 export async function updateServerItem(
   id: string,
   updates: Partial<WishlistItem>,
-  code?: string | null
+  code?: string | null,
+  isHusbandAuth = false
 ): Promise<WishlistItem | null> {
   const safeCode = sanitizeCode(code);
   const lockKey = getLockKey(safeCode);
 
   return withLock(lockKey, async (ctx) => {
-    const current = await readServerItems("husband", safeCode);
+    const current = await readServerItems("husband", safeCode, true);
     const idx = current.findIndex((i) => i.id === id);
     if (idx === -1) return null;
 
     const existing = current[idx];
+
+    // Atomic permission verification inside lock
+    const isExistingSensitive =
+      existing.isSecret ||
+      existing.status === "purchased" ||
+      existing.status === "delivered";
+
+    const isUpdatingSensitive =
+      updates.isSecret !== undefined ||
+      updates.status === "purchased" ||
+      updates.status === "delivered";
+
+    if ((isExistingSensitive || isUpdatingSensitive) && !isHusbandAuth) {
+      throw new Error("Husband HQ Passcode required to modify this item.");
+    }
+
     const now = new Date().toISOString();
 
     let newHistory = existing.priceHistory;
@@ -468,6 +669,10 @@ export async function updateServerItem(
           date: now.split("T")[0],
         },
       ];
+      // Bound price history size to avoid unbounded memory growth
+      if (newHistory.length > 50) {
+        newHistory = newHistory.slice(-50);
+      }
     }
 
     const updatedItem: WishlistItem = {
@@ -486,16 +691,28 @@ export async function updateServerItem(
 
 export async function deleteServerItem(
   id: string,
-  code?: string | null
+  code?: string | null,
+  isHusbandAuth = false
 ): Promise<boolean> {
   const safeCode = sanitizeCode(code);
   const lockKey = getLockKey(safeCode);
 
   return withLock(lockKey, async (ctx) => {
-    const current = await readServerItems("husband", safeCode);
-    const filtered = current.filter((i) => i.id !== id);
-    if (filtered.length === current.length) return false;
+    const current = await readServerItems("husband", safeCode, true);
+    const existing = current.find((i) => i.id === id);
+    if (!existing) return false;
 
+    // Atomic permission verification inside lock
+    const isExistingSensitive =
+      existing.isSecret ||
+      existing.status === "purchased" ||
+      existing.status === "delivered";
+
+    if (isExistingSensitive && !isHusbandAuth) {
+      throw new Error("Husband HQ Passcode required to delete this item.");
+    }
+
+    const filtered = current.filter((i) => i.id !== id);
     await writeServerItems(filtered, safeCode, ctx);
     return true;
   });
@@ -537,6 +754,10 @@ export async function clearAllServerItems(): Promise<{ success: boolean; cleared
               count = count + 1
             end
           end
+          local pinKeys = redis.call("keys", "hppy:pin:*")
+          for _, pk in ipairs(pinKeys) do
+            redis.call("del", pk)
+          end
           return count
         `;
 
@@ -555,7 +776,7 @@ export async function clearAllServerItems(): Promise<{ success: boolean; cleared
           await bumpLocalFsEpoch();
           const files = await fs.readdir(DATA_DIR);
           for (const file of files) {
-            if (file.startsWith("wishlist") && file.endsWith(".json")) {
+            if ((file.startsWith("wishlist") || file.startsWith("pin_")) && file.endsWith(".json")) {
               await fs.unlink(path.join(DATA_DIR, file)).catch(() => {});
             }
           }
@@ -579,10 +800,12 @@ export async function clearAllServerItems(): Promise<{ success: boolean; cleared
       try {
         const files = await fs.readdir(DATA_DIR);
         for (const file of files) {
-          if (file.startsWith("wishlist") && file.endsWith(".json")) {
+          if ((file.startsWith("wishlist") || file.startsWith("pin_")) && file.endsWith(".json")) {
             try {
               await fs.unlink(path.join(DATA_DIR, file));
-              count++;
+              if (file.startsWith("wishlist")) {
+                count++;
+              }
             } catch (unlinkErr: unknown) {
               if ((unlinkErr as NodeJS.ErrnoException).code !== "ENOENT") {
                 throw unlinkErr;
