@@ -123,6 +123,7 @@ export default function HusbandTrackerPage() {
   const [productType, setProductType] = useState<ProductType>("other");
   const [variantNotes, setVariantNotes] = useState("");
   const [availableSizes, setAvailableSizes] = useState<string[]>([]);
+  const [extractedOriginalPrice, setExtractedOriginalPrice] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
   const showToast = (msg: string) => {
@@ -612,6 +613,7 @@ export default function HusbandTrackerPage() {
     setImageUrl("");
     setVariantNotes("");
     setAvailableSizes([]);
+    setExtractedOriginalPrice(null);
     setProductType("other");
     setErrorMsg("");
   }, []);
@@ -647,6 +649,12 @@ export default function HusbandTrackerPage() {
           setPrice(String(data.price));
         } else {
           setPrice("");
+        }
+
+        if (typeof data.originalPrice === "number" && Number.isFinite(data.originalPrice) && data.originalPrice > 0) {
+          setExtractedOriginalPrice(data.originalPrice);
+        } else {
+          setExtractedOriginalPrice(null);
         }
 
         if (typeof data.currency === "string") setCurrency(getCurrencySymbol(data.currency) || "$");
@@ -760,7 +768,10 @@ export default function HusbandTrackerPage() {
           productType,
           isStarred: false,
           currentPrice: numPrice,
-          originalPrice: numPrice,
+          originalPrice:
+            extractedOriginalPrice && extractedOriginalPrice > numPrice
+              ? extractedOriginalPrice
+              : numPrice,
           currency: currency || "$",
           imageUrl:
             imageUrl ||

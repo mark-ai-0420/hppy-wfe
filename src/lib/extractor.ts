@@ -617,6 +617,154 @@ export function parseSocialPost(
   };
 }
 
+// Dedicated parser for Zalora e-commerce pages
+export function extractZaloraProduct(
+  $: cheerio.CheerioAPI,
+  targetUrl: string
+): Partial<ExtractedProduct> | null {
+  const nextDataScript = $("script#__NEXT_DATA__").html();
+  if (!nextDataScript) return null;
+  try {
+    const nextData = JSON.parse(nextDataScript);
+    const p = nextData.props?.pageProps?.preloadedState?.pdv?.product;
+    if (!p) return null;
+
+    const rawBrand = (p.Brand || "").trim();
+    const brand = rawBrand
+      ? rawBrand
+          .split(" ")
+          .map((w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+          .join(" ")
+      : "";
+
+    const rawName = (p.Name || "").trim();
+    let title = rawName;
+    if (brand && !title.toLowerCase().includes(brand.toLowerCase())) {
+      title = `${brand} ${title}`;
+    }
+
+    const specialPrice = p.SpecialPrice ? parseFloat(p.SpecialPrice) : null;
+    const regularPrice = p.Price ? parseFloat(p.Price) : null;
+    const price =
+      specialPrice && Number.isFinite(specialPrice) && specialPrice > 0
+        ? specialPrice
+        : regularPrice;
+    const originalPrice =
+      specialPrice && regularPrice && regularPrice > specialPrice ? regularPrice : undefined;
+
+    let currency = "PHP";
+    if (targetUrl.includes(".sg")) currency = "SGD";
+    else if (targetUrl.includes(".my")) currency = "MYR";
+    else if (targetUrl.includes(".co.id")) currency = "IDR";
+    else if (targetUrl.includes(".hk")) currency = "HKD";
+    else if (targetUrl.includes(".tw")) currency = "TWD";
+
+    const additionalImages: string[] = [];
+    if (p.MainImageUrl) additionalImages.push(p.MainImageUrl);
+    $('meta[property="og:image"]').each((_, el) => {
+      const src = $(el).attr("content");
+      if (src && !additionalImages.includes(src)) additionalImages.push(src);
+    });
+    const imageUrl = additionalImages[0] || "";
+
+    const allSizes: string[] = [];
+    const inStockSizes: string[] = [];
+    if (Array.isArray(p.Simples)) {
+      p.Simples.forEach((s: Record<string, unknown>) => {
+        if (s.Size) {
+          const sizeStr = String(s.Size).trim();
+          if (sizeStr && !allSizes.includes(sizeStr)) {
+            allSizes.push(sizeStr);
+          }
+          const quantity = Number(s.Quantity) || 0;
+          const stockStatus = Number(s.StockStatus) || 0;
+          if ((quantity > 0 || stockStatus === 1) && !inStockSizes.includes(sizeStr)) {
+            inStockSizes.push(sizeStr);
+          }
+        }
+      });
+    }
+
+    let variantNotes = "";
+    if (p.Color) {
+      variantNotes = `Color: ${p.Color}`;
+    }
+    if (inStockSizes.length > 0) {
+      variantNotes = variantNotes
+        ? `${variantNotes} • In stock: ${inStockSizes.join(", ")}`
+        : `In stock: ${inStockSizes.join(", ")}`;
+    }
+
+    return {
+      title,
+      brandVendor: brand || "Zalora",
+      price,
+      originalPrice,
+      currency,
+      imageUrl,
+      additionalImages,
+      variantNotes,
+      availableSizes: allSizes.length > 0 ? allSizes : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Generic parser for Next.js e-commerce sites embedding catalog in __NEXT_DATA__
+export function extractNextDataProduct(
+  $: cheerio.CheerioAPI
+): Partial<ExtractedProduct> | null {
+  const nextDataScript = $("script#__NEXT_DATA__").html();
+  if (!nextDataScript) return null;
+  try {
+    const nextData = JSON.parse(nextDataScript);
+    const pp = nextData.props?.pageProps;
+    if (!pp) return null;
+
+    let foundProduct: Record<string, unknown> | null = null;
+    if (pp.product && typeof pp.product === "object") {
+      foundProduct = pp.product as Record<string, unknown>;
+    } else if (pp.initialState?.product && typeof pp.initialState.product === "object") {
+      foundProduct = pp.initialState.product as Record<string, unknown>;
+    } else if (pp.preloadedState?.product && typeof pp.preloadedState.product === "object") {
+      foundProduct = pp.preloadedState.product as Record<string, unknown>;
+    }
+
+    if (!foundProduct) return null;
+
+    const title = foundProduct.title || foundProduct.name || foundProduct.productName;
+    const brandObj = foundProduct.brand;
+    const brand =
+      typeof brandObj === "object" && brandObj !== null
+        ? (brandObj as Record<string, unknown>).name
+        : brandObj || foundProduct.vendor;
+    const priceObj = foundProduct.price;
+    const priceRaw =
+      typeof priceObj === "object" && priceObj !== null
+        ? (priceObj as Record<string, unknown>).amount
+        : priceObj || foundProduct.currentPrice || foundProduct.salePrice;
+    const currRaw =
+      typeof priceObj === "object" && priceObj !== null
+        ? (priceObj as Record<string, unknown>).currency
+        : foundProduct.currency || foundProduct.priceCurrency;
+
+    let parsedPrice: number | null = null;
+    if (typeof priceRaw === "number") parsedPrice = priceRaw;
+    else if (typeof priceRaw === "string")
+      parsedPrice = parseFloat(priceRaw.replace(/[^0-9.]/g, ""));
+
+    return {
+      title: typeof title === "string" ? title.trim() : undefined,
+      brandVendor: typeof brand === "string" ? brand.trim() : undefined,
+      price: parsedPrice,
+      currency: typeof currRaw === "string" ? currRaw.toUpperCase() : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function extractProductMetadata(
   rawUrl: string
 ): Promise<ExtractedProduct> {
@@ -720,48 +868,76 @@ export async function extractProductMetadata(
       result.availableSizes = socialExtracted.availableSizes;
       captionText = socialExtracted.captionText;
     } else {
-      // 3. Standard E-Commerce Parser (Zara, Amazon, Sephora, Mejuri, Polène, etc.)
+      // 3. E-Commerce Platforms & Hydration Parsers
+      const isZalora = /zalora\.(?:com\.ph|com\.my|sg|co\.id|com|hk|tw)/i.test(targetUrl);
+      const zaloraData = isZalora ? extractZaloraProduct($, targetUrl) : null;
+      if (zaloraData) {
+        if (zaloraData.title) result.title = zaloraData.title;
+        if (zaloraData.brandVendor) result.brandVendor = zaloraData.brandVendor;
+        if (zaloraData.price !== undefined && zaloraData.price !== null) result.price = zaloraData.price;
+        if (zaloraData.originalPrice) result.originalPrice = zaloraData.originalPrice;
+        if (zaloraData.currency) result.currency = zaloraData.currency;
+        if (zaloraData.imageUrl) result.imageUrl = zaloraData.imageUrl;
+        if (zaloraData.additionalImages && zaloraData.additionalImages.length > 0) {
+          result.additionalImages = zaloraData.additionalImages;
+        }
+        if (zaloraData.variantNotes) result.variantNotes = zaloraData.variantNotes;
+        if (zaloraData.availableSizes && zaloraData.availableSizes.length > 0) {
+          result.availableSizes = zaloraData.availableSizes;
+        }
+      }
+
+      // Standard Fallbacks if title is still missing
       const docTitle = $("title").text();
       const h1Title = $("h1").first().text();
 
-      result.title = (ogTitle || twitterTitle || h1Title || docTitle || "")
-        .replace(/\s+/g, " ")
-        .trim();
+      if (!result.title) {
+        result.title = (ogTitle || twitterTitle || h1Title || docTitle || "")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
 
       // Vendor / Brand
-      const ogSiteName = $('meta[property="og:site_name"]').attr("content");
-      const metaBrand = $('meta[name="brand"], meta[property="product:brand"]').attr("content");
-      if (ogSiteName?.trim()) {
-        result.brandVendor = ogSiteName.trim();
-      } else if (metaBrand?.trim()) {
-        result.brandVendor = metaBrand.trim();
+      if (result.brandVendor === vendorFallback || !result.brandVendor) {
+        const ogSiteName = $('meta[property="og:site_name"]').attr("content");
+        const metaBrand = $('meta[name="brand"], meta[property="product:brand"]').attr("content");
+        if (ogSiteName?.trim()) {
+          result.brandVendor = ogSiteName.trim();
+        } else if (metaBrand?.trim()) {
+          result.brandVendor = metaBrand.trim();
+        }
       }
 
       // Images
-      const images: string[] = [];
-      const linkImage = $('link[rel="image_src"]').attr("href");
+      if (!result.imageUrl || result.additionalImages.length === 0) {
+        const images: string[] = [];
+        const linkImage = $('link[rel="image_src"]').attr("href");
 
-      if (ogImage) images.push(ogImage);
-      if (twitterImage && !images.includes(twitterImage)) images.push(twitterImage);
-      if (linkImage && !images.includes(linkImage)) images.push(linkImage);
+        if (ogImage) images.push(ogImage);
+        if (twitterImage && !images.includes(twitterImage)) images.push(twitterImage);
+        if (linkImage && !images.includes(linkImage)) images.push(linkImage);
 
-      $('img[src*="product"], img[id*="landingImage"], img[class*="product"]').each((_, el) => {
-        const src = $(el).attr("src") || $(el).attr("data-src") || $(el).attr("data-old-hires");
-        if (src && !images.includes(src) && !src.includes(".svg") && !src.includes("icon")) {
-          images.push(src);
+        $('img[src*="product"], img[id*="landingImage"], img[class*="product"]').each((_, el) => {
+          const src = $(el).attr("src") || $(el).attr("data-src") || $(el).attr("data-old-hires");
+          if (src && !images.includes(src) && !src.includes(".svg") && !src.includes("icon")) {
+            images.push(src);
+          }
+        });
+
+        const formatted = images.map((img) => {
+          try {
+            return new URL(img, targetUrl).toString();
+          } catch {
+            return img;
+          }
+        });
+
+        if (formatted.length > 0) {
+          result.additionalImages = Array.from(new Set([...(result.additionalImages || []), ...formatted]));
+          if (!result.imageUrl) {
+            result.imageUrl = result.additionalImages[0];
+          }
         }
-      });
-
-      result.additionalImages = images.map((img) => {
-        try {
-          return new URL(img, targetUrl).toString();
-        } catch {
-          return img;
-        }
-      });
-
-      if (result.additionalImages.length > 0) {
-        result.imageUrl = result.additionalImages[0];
       }
 
       // JSON-LD Microdata schema parsing
@@ -852,6 +1028,21 @@ export async function extractProductMetadata(
           const parsed = parsePriceString(priceText);
           result.price = parsed.price;
           result.currency = parsed.currency;
+        }
+      }
+
+      // Next.js generic hydration state fallback
+      if (result.price === null || !result.title) {
+        const nextData = extractNextDataProduct($);
+        if (nextData) {
+          if (!result.title && nextData.title) result.title = nextData.title;
+          if ((result.brandVendor === vendorFallback || !result.brandVendor) && nextData.brandVendor) {
+            result.brandVendor = nextData.brandVendor;
+          }
+          if (result.price === null && nextData.price !== null && nextData.price !== undefined) {
+            result.price = nextData.price;
+            if (nextData.currency) result.currency = nextData.currency;
+          }
         }
       }
     }

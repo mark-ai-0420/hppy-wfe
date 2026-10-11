@@ -58,6 +58,7 @@ export interface ExtractedProduct {
   brandVendor: string;
   productType?: ProductType;
   price: number | null;
+  originalPrice?: number | null;
   currency: string;
   imageUrl: string;
   additionalImages: string[];
@@ -137,6 +138,9 @@ export function getCurrencySymbol(curr?: string): string {
   if (upper === "AUD") return "AU$";
   if (upper === "SGD") return "SG$";
   if (upper === "HKD") return "HK$";
+  if (upper === "MYR") return "RM";
+  if (upper === "IDR") return "Rp";
+  if (upper === "TWD") return "NT$";
   return curr;
 }
 

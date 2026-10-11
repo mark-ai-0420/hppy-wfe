@@ -122,6 +122,7 @@ export default function WifeMainWishlistPage() {
   const [occasion] = useState("Birthday");
   const [variantNotes, setVariantNotes] = useState("");
   const [availableSizes, setAvailableSizes] = useState<string[]>([]);
+  const [extractedOriginalPrice, setExtractedOriginalPrice] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
   const showToast = (msg: string) => {
@@ -253,6 +254,12 @@ export default function WifeMainWishlistPage() {
         setPrice("");
       }
 
+      if (typeof data.originalPrice === "number" && Number.isFinite(data.originalPrice) && data.originalPrice > 0) {
+        setExtractedOriginalPrice(data.originalPrice);
+      } else {
+        setExtractedOriginalPrice(null);
+      }
+
       if (typeof data.currency === "string") setCurrency(getCurrencySymbol(data.currency) || "$");
       if (typeof data.imageUrl === "string") setImageUrl(data.imageUrl);
       if (typeof data.variantNotes === "string") setVariantNotes(data.variantNotes);
@@ -322,6 +329,7 @@ export default function WifeMainWishlistPage() {
     setImageUrl("");
     setVariantNotes("");
     setAvailableSizes([]);
+    setExtractedOriginalPrice(null);
     setIsStarred(false);
     setProductType("other");
     setErrorMsg("");
@@ -460,7 +468,10 @@ export default function WifeMainWishlistPage() {
           productType,
           isStarred,
           currentPrice: numPrice,
-          originalPrice: numPrice,
+          originalPrice:
+            extractedOriginalPrice && extractedOriginalPrice > numPrice
+              ? extractedOriginalPrice
+              : numPrice,
           currency: currency || "$",
           imageUrl:
             imageUrl ||
